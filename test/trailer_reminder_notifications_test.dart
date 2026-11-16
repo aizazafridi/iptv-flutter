@@ -51,7 +51,11 @@ void main() {
       final provider = ReminderProvider();
       final reminders = TrailerReminders.forProvider(provider);
       await reminders.toggle(movie);
-      await reminders.setPreferences(movie.id, release: false, availability: true);
+      await reminders.setPreferences(
+        movie.id,
+        release: false,
+        availability: true,
+      );
       await reminders.checkCatalog(provider, [
         const ContentItem(
           id: 'one',
@@ -112,14 +116,22 @@ void main() {
       expect(find.byType(TrailersScreen), findsOneWidget);
       expect(
         tester.getSize(find.byKey(const ValueKey('dashboard-sidebar'))).width,
-        76,
+        72,
       );
       await tester.tap(find.byIcon(Icons.arrow_back).first);
       await tester.pumpAndSettle();
       expect(
         FocusManager.instance.primaryFocus?.debugLabel,
-        'dashboard nav Trailers',
+        'dashboard nav Home',
       );
+      await tester.tap(
+        find.byWidgetPredicate(
+          (w) =>
+              w is TextButton &&
+              w.focusNode?.debugLabel == 'dashboard nav Trailers',
+        ),
+      );
+      await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.pumpAndSettle();
       await tester.binding.handlePopRoute();

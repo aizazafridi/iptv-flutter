@@ -78,8 +78,8 @@ class _LockPasswordDialogState extends State<LockPasswordDialog> {
   );
 
   static const pinStyle = TextStyle(
-    fontSize: 18,
-    letterSpacing: 3,
+    fontSize: 14,
+    letterSpacing: 1,
     height: 1.2,
   );
   @override
@@ -111,6 +111,8 @@ class _LockPasswordDialogState extends State<LockPasswordDialog> {
                 style: pinStyle,
                 textAlign: TextAlign.center,
                 maxLines: 1,
+                maxLength: widget.locks.needsPinUpgrade ? null : 6,
+                maxLengthEnforcement: MaxLengthEnforcement.enforced,
                 keyboardType: widget.locks.needsPinUpgrade
                     ? TextInputType.text
                     : TextInputType.number,
@@ -140,6 +142,10 @@ class _LockPasswordDialogState extends State<LockPasswordDialog> {
               style: pinStyle,
               textAlign: TextAlign.center,
               maxLines: 1,
+              maxLength: widget.setting || !widget.locks.needsPinUpgrade
+                  ? 6
+                  : null,
+              maxLengthEnforcement: MaxLengthEnforcement.enforced,
               keyboardType: widget.setting || !widget.locks.needsPinUpgrade
                   ? TextInputType.number
                   : TextInputType.text,

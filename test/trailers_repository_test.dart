@@ -49,6 +49,11 @@ TrailersRepository fixtureRepo({List<Uri>? requests}) => TrailersRepository(
         return {
           ...movieJson(int.parse(uri.pathSegments.last)),
           'runtime': 120,
+          'credits': {
+            'cast': [
+              {'name': 'Test Actor', 'character': 'Lead'},
+            ],
+          },
           'genres': [
             {'id': 1, 'name': 'Drama'},
           ],

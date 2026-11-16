@@ -10,12 +10,11 @@ import 'profiles_locks_test.dart' show config, registry;
 
 void main() {
   testWidgets(
-    'all eight supplied portraits are bundled and displayed at matching sizes',
+    'all supplied portraits are bundled and displayed at matching sizes',
     (tester) async {
       expect(ProfileAvatar.names.length, profileAvatarCount);
       for (var index = 0; index < profileAvatarCount; index++) {
-        final name =
-            'assets/avatars/photos/portrait_${(index + 1).toString().padLeft(2, '0')}.jpeg';
+        final name = ProfileAvatar.assets[index];
         final bytes = await rootBundle.load(name);
         expect(bytes.lengthInBytes, greaterThan(0));
         await tester.pumpWidget(
@@ -45,11 +44,11 @@ void main() {
       const store = CredentialStore();
       final session = Session(registry(), store);
       await session.initialize();
-      await session.connect(config('photo'), name: 'Photo account', avatar: 7);
-      expect(session.activeProfile!.avatar, 7);
+      await session.connect(config('photo'), name: 'Photo account', avatar: 23);
+      expect(session.activeProfile!.avatar, 23);
       final reloaded = Session(registry(), store);
       await reloaded.initialize();
-      expect(reloaded.profiles.single.avatar, 7);
+      expect(reloaded.profiles.single.avatar, 23);
       session.dispose();
       reloaded.dispose();
     },

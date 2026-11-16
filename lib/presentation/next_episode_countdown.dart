@@ -3,6 +3,8 @@ import 'shared_artwork_image.dart';
 import 'package:flutter/material.dart';
 import '../domain/models.dart';
 
+const nextEpisodeCountdownDuration = Duration(seconds: 20);
+
 /// An overlay on the existing video surface; never owns playback.
 class NextEpisodeCountdown extends StatefulWidget {
   final Episode episode;
@@ -32,7 +34,7 @@ class _NextEpisodeCountdownState extends State<NextEpisodeCountdown>
     with SingleTickerProviderStateMixin {
   late final timer = AnimationController(
     vsync: this,
-    duration: const Duration(seconds: 15),
+    duration: nextEpisodeCountdownDuration,
   );
   bool activated = false;
   void play() {
@@ -147,7 +149,7 @@ class _NextEpisodeCountdownState extends State<NextEpisodeCountdown>
                   builder: (context, _) {
                     final fill = widget.countdown ? timer.value : 1.0;
                     final label = widget.countdown
-                        ? 'Play Next (${(15 * (1 - timer.value)).ceil()}s)'
+                        ? 'Play Next (${(nextEpisodeCountdownDuration.inSeconds * (1 - timer.value)).ceil()}s)'
                         : 'Play Next';
                     return ClipRRect(
                       borderRadius: BorderRadius.circular(24),
@@ -155,7 +157,7 @@ class _NextEpisodeCountdownState extends State<NextEpisodeCountdown>
                         alignment: Alignment.center,
                         children: [
                           Positioned.fill(
-                            child: ColoredBox(color: const Color(0xff465263)),
+                            child: ColoredBox(color: Colors.black),
                           ),
                           Positioned.fill(
                             child: Align(

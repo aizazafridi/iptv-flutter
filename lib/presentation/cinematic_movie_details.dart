@@ -1,3 +1,4 @@
+import 'cast_wikipedia_dialog.dart';
 import 'artwork_retry.dart';
 import 'details_title.dart';
 import '../data/artwork_repository.dart';
@@ -893,75 +894,83 @@ class CastCreditCard extends StatelessWidget {
     width: 132,
     child: Focus(
       focusNode: focusNode,
-      onKeyEvent: (_, event) =>
-          (event.logicalKey == LogicalKeyboardKey.select ||
-              event.logicalKey == LogicalKeyboardKey.enter)
-          ? KeyEventResult.handled
-          : KeyEventResult.ignored,
+      onKeyEvent: (_, event) {
+        if (event.logicalKey == LogicalKeyboardKey.select ||
+            event.logicalKey == LogicalKeyboardKey.enter) {
+          if (event is KeyDownEvent) {
+            unawaited(showCastWikipedia(context, credit));
+          }
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
       child: Builder(
-        builder: (context) => AnimatedContainer(
-          duration: const Duration(milliseconds: 240),
-          curve: Curves.easeOutCubic,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: Focus.of(context).hasFocus
-                ? const Color(0xff354962)
-                : const Color(0xaa262d37),
-            borderRadius: BorderRadius.circular(9),
-            border: Border.all(
+        builder: (context) => GestureDetector(
+          onTap: () => showCastWikipedia(context, credit),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
               color: Focus.of(context).hasFocus
-                  ? const Color(0xff64b5f6)
-                  : Colors.transparent,
+                  ? const Color(0xff354962)
+                  : const Color(0xaa262d37),
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(
+                color: Focus.of(context).hasFocus
+                    ? const Color(0xff64b5f6)
+                    : Colors.transparent,
+              ),
             ),
-          ),
-          child: DefaultTextStyle.merge(
-            style: const TextStyle(color: Colors.white, fontSize: 13),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                ClipOval(
-                  child: Container(
-                    width: 64,
-                    height: 64,
-                    color: const Color(0xff202733),
-                    child: credit.photo == null
-                        ? const ColoredBox(
-                            color: Color(0xff202733),
-                            child: Icon(
-                              Icons.person_outline,
-                              color: Colors.white54,
-                              size: 32,
+            child: DefaultTextStyle.merge(
+              style: const TextStyle(color: Colors.white, fontSize: 13),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  ClipOval(
+                    child: Container(
+                      width: 64,
+                      height: 64,
+                      color: const Color(0xff202733),
+                      child: credit.photo == null
+                          ? const ColoredBox(
+                              color: Color(0xff202733),
+                              child: Icon(
+                                Icons.person_outline,
+                                color: Colors.white54,
+                                size: 32,
+                              ),
+                            )
+                          : SharedArtworkImage(
+                              imageUrl: credit.photo.toString(),
+                              kind: ArtworkKind.cast,
+                              fit: BoxFit.cover,
+                              alignment: const Alignment(0, -0.6),
+                              placeholder: (_, _) =>
+                                  const ColoredBox(color: Color(0xff202733)),
+                              errorWidget: (_, _, _) => const Icon(
+                                Icons.person_outline,
+                                color: Colors.white54,
+                                size: 32,
+                              ),
                             ),
-                          )
-                        : SharedArtworkImage(
-                            imageUrl: credit.photo.toString(),
-                            kind: ArtworkKind.cast,
-                            fit: BoxFit.cover,
-                            alignment: const Alignment(0, -0.6),
-                            placeholder: (_, _) =>
-                                const ColoredBox(color: Color(0xff202733)),
-                            errorWidget: (_, _, _) => const Icon(
-                              Icons.person_outline,
-                              color: Colors.white54,
-                              size: 32,
-                            ),
-                          ),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  credit.name,
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  credit.role,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 10, color: Colors.white54),
-                ),
-              ],
+                  const SizedBox(height: 6),
+                  Text(
+                    credit.name,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    credit.role,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 10, color: Colors.white54),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

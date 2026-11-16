@@ -54,6 +54,10 @@ void main() {
           lessThanOrEqualTo(340),
         );
         final field = find.byKey(const ValueKey('parental-pin'));
+        await tester.enterText(field, '0123456');
+        await tester.pump();
+        expect(tester.widget<TextField>(field).controller!.text, '012345');
+        expect(find.text('6/6'), findsOneWidget);
         await tester.enterText(field, '012345');
         await tester.pump(const Duration(seconds: 2));
         final editable = tester.state<EditableTextState>(

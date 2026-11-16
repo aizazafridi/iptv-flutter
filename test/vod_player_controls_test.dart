@@ -312,7 +312,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.byType(NextEpisodeCountdown), findsOneWidget);
       expect(engine.opens, 1);
-      await tester.pump(const Duration(seconds: 16));
+      await tester.pump(const Duration(seconds: 21));
       await tester.pumpAndSettle();
       expect(engine.opens, 2);
       expect(engine.surfaces, 1);
@@ -333,7 +333,7 @@ void main() {
         provider: provider,
         history: WatchHistory('alice'),
       );
-      engine.frames.add(const Duration(minutes: 9, seconds: 46));
+      engine.frames.add(const Duration(minutes: 9, seconds: 40));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       expect(find.textContaining('Play Next ('), findsOneWidget);
@@ -349,9 +349,9 @@ void main() {
           )
           .widthFactor!;
       expect(later, greaterThan(initial));
-      expect(later, greaterThan(.25));
+      expect(later, closeTo(.25, .02));
       expect(engine.opens, 1);
-      await tester.pump(const Duration(seconds: 11));
+      await tester.pump(const Duration(seconds: 16));
       await tester.pumpAndSettle();
       expect(engine.opens, 2);
       expect(engine.surfaces, 1);
@@ -617,7 +617,7 @@ void main() {
       expect(engine.opens, 1);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      engine.frames.add(const Duration(minutes: 9, seconds: 35));
+      engine.frames.add(const Duration(minutes: 9, seconds: 40));
       await tester.pumpAndSettle();
       expect(find.text('Up Next'), findsOneWidget);
       engine.endings.add(true);

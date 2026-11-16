@@ -5,6 +5,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:iptv_flutter/presentation/details_screen.dart';
 import 'widget_test.dart' show FakeProvider;
 import 'package:iptv_flutter/domain/models.dart';
+import 'package:iptv_flutter/application/watch_history.dart';
+import 'package:iptv_flutter/data/playback_preferences.dart';
 import 'package:iptv_flutter/playback/playback_engine.dart';
 import 'package:iptv_flutter/presentation/player_screen.dart';
 import 'package:iptv_flutter/presentation/next_episode_countdown.dart';
@@ -86,7 +88,7 @@ void main() {
     provider.dispose();
   });
   testWidgets(
-    'horizontal countdown runs for fifteen seconds and plays exactly once',
+    'horizontal countdown runs for twenty seconds and plays exactly once',
     (tester) async {
       var plays = 0;
       await tester.pumpWidget(
@@ -101,18 +103,18 @@ void main() {
         ),
       );
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 7500));
+      await tester.pump(const Duration(seconds: 10));
       expect(plays, 0);
       expect(
         tester
-            .widget<LinearProgressIndicator>(
-              find.byType(LinearProgressIndicator),
+            .widget<FractionallySizedBox>(
+              find.byKey(const ValueKey('up-next-button-fill')),
             )
-            .value,
+            .widthFactor,
         closeTo(0.5, 0.01),
       );
-      expect(find.text('Play Next (8s)'), findsOneWidget);
-      await tester.pump(const Duration(milliseconds: 7500));
+      expect(find.text('Play Next (10s)'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 10));
       await tester.pump(const Duration(milliseconds: 1));
       expect(plays, 1);
       await tester.pump(const Duration(seconds: 5));
@@ -143,16 +145,19 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('Cancel'));
     await tester.pump();
-    await tester.pump(const Duration(seconds: 16));
+    await tester.pump(const Duration(seconds: 21));
     expect(plays, 0);
     await tester.pumpWidget(const SizedBox());
   });
   testWidgets(
-    'only end-of-media starts autoplay and the next episode is returned after fifteen seconds',
+    'only end-of-media starts autoplay and the next episode is returned after twenty seconds',
     (tester) async {
       final engine = CompletedEngine();
       final navigator = GlobalKey<NavigatorState>();
       Episode? requested;
+      await const PlaybackPreferences(
+        'autoplay-test',
+      ).save({'autoplayNext': true});
       await tester.pumpWidget(
         MaterialApp(
           navigatorKey: navigator,
@@ -169,6 +174,7 @@ void main() {
                     title: 'Episode',
                   ),
                   nextEpisode: next,
+                  history: WatchHistory('autoplay-test'),
                   engineFactory: () => engine,
                 ),
               ),
@@ -181,9 +187,10 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(find.byType(NextEpisodeCountdown), findsOneWidget);
-      await tester.pump(const Duration(seconds: 9));
+      await tester.pump(const Duration(seconds: 19));
       expect(requested, isNull);
       await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(milliseconds: 1));
       await tester.pumpAndSettle();
       expect(requested?.id, next.id);
       expect(engine.stopped, isTrue);
@@ -213,7 +220,7 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pump();
     expect(find.byType(NextEpisodeCountdown), findsNothing);
-    await tester.pump(const Duration(seconds: 16));
+    await tester.pump(const Duration(seconds: 21));
     expect(engine.stopped, isFalse);
     expect(find.byType(PlayerScreen), findsOneWidget);
     await tester.pumpWidget(const SizedBox());

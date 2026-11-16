@@ -71,6 +71,22 @@ void main() {
         expect(find.text('Watch Trailer'), findsOneWidget);
         expect(find.text('Remind Me'), findsOneWidget);
         expect(find.text('More Info'), findsNothing);
+        final detailsScroll = tester
+            .widget<SingleChildScrollView>(
+              find.byKey(const ValueKey('trailer-cinematic-details')),
+            )
+            .controller!;
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        detailsScroll.jumpTo(detailsScroll.position.maxScrollExtent);
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        expect(detailsScroll.offset, 0);
+        expect(
+          FocusManager.instance.primaryFocus?.debugLabel,
+          'trailer details action',
+        );
         final synopsis = tester.widget<Text>(
           find.byKey(const ValueKey('trailer-details-synopsis')),
         );

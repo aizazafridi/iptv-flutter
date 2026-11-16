@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../application/browsing_mode.dart';
+import '../application/radio_playback_service.dart';
 import '../application/category_locks.dart';
 import '../application/multiview_controller.dart';
 import '../application/watch_history.dart';
@@ -101,6 +102,7 @@ class _LiveMultiviewScreenState extends State<LiveMultiviewScreen>
   @override
   void initState() {
     super.initState();
+    unawaited(RadioPlaybackService.stopIfActive());
     WidgetsBinding.instance.addObserver(this);
     BrowsingModeSettings.instance.addListener(repaint);
     controller.addListener(repaint);

@@ -346,7 +346,7 @@ void main() {
       expect(find.byType(SeriesCatalogScreen), findsOneWidget);
       expect(
         tester.getSize(find.byKey(const ValueKey('dashboard-sidebar'))).width,
-        76,
+        72,
       );
       expect(
         FocusManager.instance.primaryFocus!.debugLabel,
@@ -360,7 +360,7 @@ void main() {
       );
       expect(
         tester.getSize(find.byKey(const ValueKey('dashboard-sidebar'))).width,
-        76,
+        72,
       );
       await press(tester, LogicalKeyboardKey.arrowRight);
       expect(

@@ -1,3 +1,7 @@
+import 'music_videos_screen.dart';
+import 'radio_screen.dart';
+import '../application/radio_playback_service.dart';
+import 'live_multiview_screen.dart';
 import 'trailer_notifications.dart';
 import '../data/trailers_repository.dart';
 import 'trailers_screen.dart';
@@ -80,13 +84,23 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
   Timer? refresh;
   int guideVersion = 0;
   bool loadingGuide = false;
-  bool get collapsed => seriesActive || moviesActive || trailersActive;
+  final musicCatalog = GlobalKey<MusicVideosScreenState>();
+  final radioCatalog = GlobalKey<RadioScreenState>();
+  bool musicActive = false, radioActive = false;
+  bool get collapsed =>
+      musicActive ||
+      radioActive ||
+      seriesActive ||
+      moviesActive ||
+      trailersActive;
   DateTime? exitPressed;
   bool seriesActive = false, seriesCreated = false;
   bool moviesActive = false, moviesCreated = false;
   bool trailersActive = false, trailersCreated = false;
   final trailerCatalog = GlobalKey<TrailersScreenState>();
   void openTrailers() {
+    musicActive = false;
+    radioActive = false;
     setState(() {
       trailersActive = true;
       trailersCreated = true;
@@ -103,6 +117,8 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
   SeriesCatalogScreenState? get activeCatalog =>
       moviesActive ? movieCatalog.currentState : seriesCatalog.currentState;
   void openMovies() {
+    musicActive = false;
+    radioActive = false;
     seriesFade.forward(from: 0);
     setState(() {
       trailersActive = false;
@@ -118,6 +134,8 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
 
   final seriesCatalog = GlobalKey<SeriesCatalogScreenState>();
   void openSeries() {
+    musicActive = false;
+    radioActive = false;
     seriesFade.forward(from: 0);
     setState(() {
       trailersActive = false;
@@ -132,12 +150,28 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
   }
 
   void openHome() {
+    musicActive = false;
+    radioActive = false;
     setState(() {
       trailersActive = false;
       seriesActive = false;
       moviesActive = false;
     });
     navNode('Home').requestFocus();
+  }
+
+  void openRadio() {
+    setState(() {
+      musicActive = false;
+      radioActive = true;
+      trailersActive = false;
+      moviesActive = false;
+      seriesActive = false;
+      lastNav = 'Radio';
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) radioCatalog.currentState?.focusEntry();
+    });
   }
 
   PhoneCompanionServer? companion;
@@ -345,19 +379,41 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
   List<String> get navigation => [
     'Home',
     if (provider.supportedTypes.contains(ContentType.live)) 'Live TV',
+    if (provider.supportedTypes.contains(ContentType.live)) 'TV Guide',
     if (provider.supportedTypes.contains(ContentType.movies)) 'Movies',
     if (provider.supportedTypes.contains(ContentType.series)) 'Series',
     if (!parental.kidsProfile) 'Trailers',
-    if (provider.supportedTypes.contains(ContentType.live)) 'TV Guide',
+    if (!parental.kidsProfile) 'Music Videos',
+    if (!parental.kidsProfile) 'Radio',
     if (!parental.hidden(CategoryLocks.recordingsCategory(ContentType.live)))
       'Recordings',
+    if (provider.supportedTypes.contains(ContentType.live)) 'Multiview',
     'Phone companion',
   ];
   FocusNode navNode(String title) => navNodes.putIfAbsent(
     title,
     () => FocusNode(debugLabel: 'dashboard nav $title'),
   );
-  void returnToNavigation() => navNode(lastNav).requestFocus();
+  FocusNode? previousDashboardFocus;
+  void returnToNavigation() {
+    if (!collapsed && contentFocus.hasFocus) {
+      previousDashboardFocus = FocusManager.instance.primaryFocus;
+    }
+    navNode(
+      musicActive
+          ? 'Music Videos'
+          : radioActive
+          ? 'Radio'
+          : trailersActive
+          ? 'Trailers'
+          : moviesActive
+          ? 'Movies'
+          : seriesActive
+          ? 'Series'
+          : 'Home',
+    ).requestFocus();
+  }
+
   KeyEventResult navigationKey(String title, KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
@@ -368,15 +424,25 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
       final direction = event.logicalKey == LogicalKeyboardKey.arrowDown
           ? 1
           : -1;
+      if (direction == 1 && index == navigation.length - 1) {
+        if (headerIndices.isNotEmpty) focusHeader(headerIndices.first);
+        return KeyEventResult.handled;
+      }
       final next = (index + direction).clamp(0, navigation.length - 1);
       navNode(navigation[next]).requestFocus();
       return KeyEventResult.handled;
     }
     if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
-      if (trailersActive) {
+      if (musicActive) {
+        musicCatalog.currentState?.focusEntry();
+      } else if (radioActive) {
+        radioCatalog.currentState?.focusEntry();
+      } else if (trailersActive) {
         trailerCatalog.currentState?.focusEntry();
       } else if (seriesActive || moviesActive) {
         activeCatalog?.focusEntry();
+      } else if (previousDashboardFocus?.context != null) {
+        previousDashboardFocus!.requestFocus();
       } else if (provider.supportedTypes.contains(ContentType.live)) {
         liveFocus.requestFocus();
       } else {
@@ -429,6 +495,7 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
     history.removeListener(historyChanged);
     parental.removeListener(historyChanged);
     unawaited(companion?.stop());
+    unawaited(RadioPlaybackService.stopIfActive());
     super.dispose();
   }
 
@@ -537,6 +604,7 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
   Future<void> openItem(
     ContentItem item, {
     bool autoPlay = false,
+    bool multiview = false,
     VoidCallback? onPresented,
   }) async {
     if (!await requestTitleAccess(context, provider, item) || !mounted) return;
@@ -563,6 +631,18 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
     try {
       final source = await provider.resolvePlayback(item);
       if (!mounted) return;
+      if (multiview) {
+        await push(
+          LiveMultiviewScreen(
+            initialSource: source,
+            initialChannel: item,
+            provider: provider,
+            loadChannels: () => provider.getAllItems(ContentType.live),
+            resolveChannel: provider.resolvePlayback,
+          ),
+        );
+        return;
+      }
       final p = provider;
       await push(
         PlayerScreen(
@@ -652,163 +732,228 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
     IconData icon,
     VoidCallback action, {
     bool selected = false,
-  }) => Expanded(
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-      child: Focus(
-        canRequestFocus: false,
-        onKeyEvent: (_, event) => navigationKey(title, event),
-        child: Semantics(
-          label: collapsed ? title : null,
-          child: TextButton(
-            focusNode: navNode(title),
-            autofocus: title == 'Home',
-            onFocusChange: (focused) {
-              if (focused) {
-                lastNav = title;
-              }
-            },
-            onPressed: action,
-            style:
-                TextButton.styleFrom(
-                  alignment: Alignment.centerLeft,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  foregroundColor: Colors.white70,
-                  backgroundColor: selected
-                      ? Colors.white.withValues(alpha: .06)
-                      : Colors.transparent,
-                  minimumSize: const Size(double.infinity, 44),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ).copyWith(
-                  foregroundColor: WidgetStateProperty.resolveWith(
-                    (states) => title == 'Home'
-                        ? Colors.white
-                        : states.contains(WidgetState.focused)
-                        ? Colors.black
-                        : Colors.white70,
-                  ),
-                  overlayColor: title == 'Home'
-                      ? const WidgetStatePropertyAll(Colors.transparent)
-                      : null,
-                  backgroundColor: WidgetStateProperty.resolveWith(
-                    (states) => title == 'Home'
-                        ? Colors.transparent
-                        : states.contains(WidgetState.focused)
-                        ? _accent
-                        : selected
-                        ? ((seriesActive || moviesActive || trailersActive)
-                              ? _accent.withValues(alpha: .2)
-                              : Colors.white.withValues(alpha: .06))
+  }) {
+    final expanded = !collapsed;
+    return SizedBox(
+      height: 48,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+        child: Focus(
+          canRequestFocus: false,
+          onKeyEvent: (_, event) => navigationKey(title, event),
+          child: Semantics(
+            label: expanded ? null : title,
+            child: TextButton(
+              focusNode: navNode(title),
+              autofocus: title == 'Home',
+              onFocusChange: (focused) {
+                if (focused) {
+                  lastNav = title;
+                  final target = navNode(title).context;
+                  if (target != null) {
+                    Scrollable.ensureVisible(
+                      target,
+                      duration: const Duration(milliseconds: 120),
+                    );
+                  }
+                }
+              },
+              onPressed: action,
+              style:
+                  TextButton.styleFrom(
+                    alignment: Alignment.centerLeft,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    foregroundColor: Colors.white70,
+                    backgroundColor: selected
+                        ? Colors.white.withValues(alpha: .06)
                         : Colors.transparent,
-                  ),
-                ),
-            child: Row(
-              children: [
-                Icon(icon, size: 18),
-                if (!collapsed) ...[
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 13),
+                    minimumSize: const Size(double.infinity, 40),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ).copyWith(
+                    foregroundColor: WidgetStateProperty.resolveWith(
+                      (states) => states.contains(WidgetState.focused)
+                          ? _accent
+                          : selected
+                          ? Colors.white
+                          : Colors.white70,
+                    ),
+                    overlayColor: const WidgetStatePropertyAll(
+                      Colors.transparent,
+                    ),
+                    backgroundColor: WidgetStateProperty.resolveWith(
+                      (states) => states.contains(WidgetState.focused)
+                          ? Colors.white.withValues(alpha: .08)
+                          : Colors.transparent,
                     ),
                   ),
+              child: Row(
+                children: [
+                  Icon(icon, size: 23),
+                  if (expanded) ...[
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 14),
+                      ),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
       ),
-    ),
-  );
-  Widget rail() => Focus(
-    focusNode: railFocus,
-    canRequestFocus: false,
-    child: AnimatedContainer(
-      key: const ValueKey('dashboard-sidebar'),
-      duration: const Duration(milliseconds: 240),
-      curve: Curves.easeOutCubic,
-      width: collapsed
-          ? 76
-          : (MediaQuery.sizeOf(context).width / 1920 * 240).clamp(172.0, 250.0),
-      color: const Color(0xff0b0d11),
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 18),
-            child: Text(
-              collapsed ? 'S' : 'Streamora',
-              style: const TextStyle(
-                color: _accent,
-                fontSize: 21,
-                fontWeight: FontWeight.bold,
+    );
+  }
+
+  Widget sectionHeading(String label, bool expanded) => expanded
+      ? Padding(
+          padding: const EdgeInsets.fromLTRB(18, 5, 12, 2),
+          child: Text(
+            label.toUpperCase(),
+            style: const TextStyle(
+              color: Colors.white38,
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 1.1,
+            ),
+          ),
+        )
+      : const Divider(indent: 18, endIndent: 18, height: 8);
+
+  Widget rail() {
+    final expanded = !collapsed;
+    return Focus(
+      focusNode: railFocus,
+      canRequestFocus: false,
+      child: AnimatedContainer(
+        key: const ValueKey('dashboard-sidebar'),
+        duration: Duration.zero,
+        curve: Curves.easeOutCubic,
+        width: expanded ? 230 : 72,
+        color: const Color(0xff0b0d11),
+        child: Column(
+          children: [
+            SizedBox(
+              height: 48,
+              child: Center(
+                child: Text(
+                  expanded ? 'Streamora' : 'S',
+                  style: const TextStyle(
+                    color: _accent,
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
               ),
             ),
-          ),
-          Expanded(
-            child: Column(
-              children: [
-                nav(
-                  'Home',
-                  Icons.home_outlined,
-                  openHome,
-                  selected: !seriesActive && !moviesActive && !trailersActive,
-                ),
-                if (provider.supportedTypes.contains(ContentType.live)) ...[
+            const Divider(height: 1, color: Colors.white10),
+            Expanded(
+              child: ListView(
+                key: const ValueKey('dashboard-navigation-list'),
+                padding: const EdgeInsets.only(top: 3, bottom: 3),
+                children: [
+                  sectionHeading('Main', expanded),
                   nav(
-                    'Live TV',
-                    Icons.tv_outlined,
-                    () => browse(ContentType.live),
+                    'Home',
+                    Icons.home_outlined,
+                    openHome,
+                    selected:
+                        !seriesActive &&
+                        !moviesActive &&
+                        !trailersActive &&
+                        !musicActive &&
+                        !radioActive,
+                  ),
+                  if (provider.supportedTypes.contains(ContentType.live)) ...[
+                    nav(
+                      'Live TV',
+                      Icons.tv_outlined,
+                      () => browse(ContentType.live),
+                    ),
+                  ],
+                  if (provider.supportedTypes.contains(ContentType.live))
+                    nav('TV Guide', Icons.view_list_outlined, guide),
+                  if (provider.supportedTypes.contains(ContentType.movies))
+                    nav(
+                      'Movies',
+                      Icons.movie_outlined,
+                      openMovies,
+                      selected: moviesActive,
+                    ),
+                  if (provider.supportedTypes.contains(ContentType.series))
+                    nav(
+                      'Series',
+                      Icons.video_library_outlined,
+                      openSeries,
+                      selected: seriesActive,
+                    ),
+                  sectionHeading('Discover', expanded),
+                  if (!parental.kidsProfile)
+                    nav(
+                      'Trailers',
+                      Icons.smart_display_outlined,
+                      openTrailers,
+                      selected: trailersActive,
+                    ),
+                  if (!parental.kidsProfile)
+                    nav(
+                      'Music Videos',
+                      Icons.music_video,
+                      () => setState(() {
+                        musicActive = true;
+                        radioActive = false;
+                        trailersActive = false;
+                        moviesActive = false;
+                        seriesActive = false;
+                        lastNav = 'Music Videos';
+                      }),
+                    ),
+                  if (!parental.kidsProfile)
+                    nav(
+                      'Radio',
+                      Icons.radio_outlined,
+                      openRadio,
+                      selected: radioActive,
+                    ),
+                  sectionHeading('Tools', expanded),
+                  if (!parental.hidden(
+                    CategoryLocks.recordingsCategory(ContentType.live),
+                  ))
+                    nav(
+                      'Recordings',
+                      Icons.fiber_manual_record_outlined,
+                      recordings,
+                    ),
+                  if (provider.supportedTypes.contains(ContentType.live))
+                    nav('Multiview', Icons.grid_view, () async {
+                      final channels = await live;
+                      if (mounted && channels.isNotEmpty) {
+                        await openItem(
+                          featured ?? channels.first,
+                          multiview: true,
+                        );
+                      }
+                    }),
+                  nav(
+                    'Phone companion',
+                    Icons.phonelink_outlined,
+                    phoneCompanion,
                   ),
                 ],
-                if (provider.supportedTypes.contains(ContentType.movies))
-                  nav(
-                    'Movies',
-                    Icons.movie_outlined,
-                    openMovies,
-                    selected: moviesActive,
-                  ),
-                if (provider.supportedTypes.contains(ContentType.series))
-                  nav(
-                    'Series',
-                    Icons.video_library_outlined,
-                    openSeries,
-                    selected: seriesActive,
-                  ),
-                if (!parental.kidsProfile)
-                  nav(
-                    'Trailers',
-                    Icons.smart_display_outlined,
-                    openTrailers,
-                    selected: trailersActive,
-                  ),
-                if (provider.supportedTypes.contains(ContentType.live))
-                  nav('TV Guide', Icons.view_list_outlined, guide),
-                if (!parental.hidden(
-                  CategoryLocks.recordingsCategory(ContentType.live),
-                ))
-                  nav(
-                    'Recordings',
-                    Icons.fiber_manual_record_outlined,
-                    recordings,
-                  ),
-                nav(
-                  'Phone companion',
-                  Icons.phonelink_outlined,
-                  phoneCompanion,
-                ),
-              ],
+              ),
             ),
-          ),
-          const SizedBox(height: 12),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
+
   EpgProgramme? get current =>
       programmes.where((p) => p.isCurrent(DateTime.now())).firstOrNull;
   double get livePanelHeight =>
@@ -871,9 +1016,9 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
       return Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(flex: 3, child: feature()),
+          Expanded(flex: 2, child: feature()),
           const SizedBox(width: 18),
-          Expanded(flex: 2, child: highlightedNow),
+          Expanded(flex: 1, child: highlightedNow),
         ],
       );
     },
@@ -1196,8 +1341,6 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
           if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
             if (!parental.kidsProfile) {
               notificationFocus.requestFocus();
-            } else if (headerIndices.isNotEmpty) {
-              focusHeader(headerIndices.first);
             }
             return KeyEventResult.handled;
           }
@@ -1290,7 +1433,7 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
   Widget buildDashboard(BuildContext context) => PopScope(
     canPop: false,
     onPopInvokedWithResult: (didPop, result) {
-      if (!didPop && trailersActive) {
+      if (!didPop && (trailersActive || musicActive || radioActive)) {
         openHome();
         return;
       }
@@ -1324,94 +1467,123 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
           colors: [Color(0xff17273b), Color(0xff0f1520), Color(0xff090d14)],
         ),
       ),
-      child: Row(
+      child: Stack(
         children: [
-          rail(),
-          Expanded(
-            child: Focus(
-              focusNode: contentFocus,
-              canRequestFocus: false,
-              child: IndexedStack(
-                index: trailersActive
-                    ? 3
-                    : moviesActive
-                    ? 2
-                    : seriesActive
-                    ? 1
-                    : 0,
-                children: [
-                  SingleChildScrollView(
-                    controller: contentScroll,
-                    key: const PageStorageKey('dashboard-scroll'),
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        dashboardHeader(),
-                        const SizedBox(height: 14),
-                        if (provider.supportedTypes.contains(
-                          ContentType.live,
-                        )) ...[
-                          livePanel(),
-                          const SizedBox(height: 16),
-                        ],
-                        continueWatching(),
-                      ],
-                    ),
-                  ),
-                  if (seriesCreated)
-                    TickerMode(
-                      enabled: seriesActive,
-                      child: FadeTransition(
-                        opacity: seriesFade.drive(
-                          CurveTween(curve: Curves.easeOut),
+          Row(
+            children: [
+              rail(),
+              Expanded(
+                child: Focus(
+                  focusNode: contentFocus,
+                  canRequestFocus: false,
+                  child: radioActive
+                      ? RadioScreen(
+                          key: radioCatalog,
+                          scope: history.scope,
+                          onBack: openHome,
+                          onNavigation: () => navNode('Radio').requestFocus(),
+                        )
+                      : musicActive
+                      ? MusicVideosScreen(
+                          key: musicCatalog,
+                          scope: history.scope,
+                          onBack: openHome,
+                          onNavigation: () =>
+                              navNode('Music Videos').requestFocus(),
+                        )
+                      : IndexedStack(
+                          index: trailersActive
+                              ? 3
+                              : moviesActive
+                              ? 2
+                              : seriesActive
+                              ? 1
+                              : 0,
+                          children: [
+                            SingleChildScrollView(
+                              controller: contentScroll,
+                              key: const PageStorageKey('dashboard-scroll'),
+                              padding: const EdgeInsets.fromLTRB(
+                                20,
+                                12,
+                                20,
+                                24,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  dashboardHeader(),
+                                  const SizedBox(height: 14),
+                                  if (provider.supportedTypes.contains(
+                                    ContentType.live,
+                                  )) ...[
+                                    livePanel(),
+                                    const SizedBox(height: 16),
+                                  ],
+                                  continueWatching(),
+                                ],
+                              ),
+                            ),
+                            if (seriesCreated)
+                              TickerMode(
+                                enabled: seriesActive,
+                                child: FadeTransition(
+                                  opacity: seriesFade.drive(
+                                    CurveTween(curve: Curves.easeOut),
+                                  ),
+                                  child: SeriesCatalogScreen(
+                                    key: seriesCatalog,
+                                    provider: provider,
+                                    onNavigation: () =>
+                                        navNode('Series').requestFocus(),
+                                    onSettings: widget.onSettings,
+                                    headerActions: widget.headerActions,
+                                  ),
+                                ),
+                              )
+                            else
+                              const SizedBox.shrink(),
+                            if (moviesCreated)
+                              TickerMode(
+                                enabled: moviesActive,
+                                child: FadeTransition(
+                                  opacity: seriesFade.drive(
+                                    CurveTween(curve: Curves.easeOut),
+                                  ),
+                                  child: SeriesCatalogScreen(
+                                    key: movieCatalog,
+                                    type: ContentType.movies,
+                                    provider: provider,
+                                    onNavigation: () =>
+                                        navNode('Movies').requestFocus(),
+                                    onSettings: widget.onSettings,
+                                    headerActions: widget.headerActions,
+                                  ),
+                                ),
+                              )
+                            else
+                              const SizedBox.shrink(),
+                            if (trailersCreated)
+                              TickerMode(
+                                enabled: trailersActive,
+                                child: TrailersScreen(
+                                  key: trailerCatalog,
+                                  provider: provider,
+                                  repository: widget.trailersRepository,
+                                  onNavigation: () =>
+                                      navNode('Trailers').requestFocus(),
+                                  onBack: openHome,
+                                ),
+                              )
+                            else
+                              const SizedBox.shrink(),
+                          ],
                         ),
-                        child: SeriesCatalogScreen(
-                          key: seriesCatalog,
-                          provider: provider,
-                          onNavigation: () => navNode('Series').requestFocus(),
-                          onSettings: widget.onSettings,
-                          headerActions: widget.headerActions,
-                        ),
-                      ),
-                    )
-                  else
-                    const SizedBox.shrink(),
-                  if (moviesCreated)
-                    TickerMode(
-                      enabled: moviesActive,
-                      child: FadeTransition(
-                        opacity: seriesFade.drive(
-                          CurveTween(curve: Curves.easeOut),
-                        ),
-                        child: SeriesCatalogScreen(
-                          key: movieCatalog,
-                          type: ContentType.movies,
-                          provider: provider,
-                          onNavigation: () => navNode('Movies').requestFocus(),
-                          onSettings: widget.onSettings,
-                          headerActions: widget.headerActions,
-                        ),
-                      ),
-                    )
-                  else
-                    const SizedBox.shrink(),
-                  if (trailersCreated)
-                    TickerMode(
-                      enabled: trailersActive,
-                      child: TrailersScreen(
-                        key: trailerCatalog,
-                        provider: provider,
-                        repository: widget.trailersRepository,
-                        onNavigation: () => navNode('Trailers').requestFocus(),
-                      ),
-                    )
-                  else
-                    const SizedBox.shrink(),
-                ],
+                ),
               ),
-            ),
+            ],
           ),
+          RadioMiniPlayer(scope: history.scope),
         ],
       ),
     ),

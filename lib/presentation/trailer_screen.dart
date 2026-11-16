@@ -10,15 +10,20 @@ import '../domain/models.dart';
 import 'player_screen.dart';
 import 'smooth_page_route.dart';
 import 'trailer_source.dart';
+import '../application/radio_playback_service.dart';
 
 Future<void> openInAppTrailer(
   BuildContext context,
   Uri uri, {
   required String title,
   bool allowExternalFallback = false,
+  List<String> playlist = const [],
+  void Function(String)? onPlaying,
 }) async {
   // Repeated OK presses must not stack embedded players above this route.
   if (ModalRoute.of(context)?.isCurrent != true) return;
+  await RadioPlaybackService.stopIfActive();
+  if (!context.mounted) return;
   final focus = FocusManager.instance.primaryFocus;
   final id = youtubeTrailerId(uri);
   if (id == null && !isDirectTrailer(uri)) {
@@ -36,6 +41,8 @@ Future<void> openInAppTrailer(
             reverseTransitionDuration: Duration.zero,
             pageBuilder: (_, _, _) => YoutubeTrailerScreen(
               videoId: id,
+              playlist: playlist,
+              onPlaying: onPlaying,
               title: title,
               allowExternalFallback: allowExternalFallback,
             ),
@@ -116,12 +123,16 @@ typedef TrailerEmbedBuilder = Widget Function(BuildContext, TrailerBridge);
 
 class YoutubeTrailerScreen extends StatefulWidget {
   final String videoId, title;
+  final List<String> playlist;
+  final void Function(String)? onPlaying;
   final bool allowExternalFallback;
   final TrailerEmbedBuilder? embedBuilder;
   const YoutubeTrailerScreen({
     super.key,
     required this.videoId,
     required this.title,
+    this.playlist = const [],
+    this.onPlaying,
     this.embedBuilder,
     this.allowExternalFallback = false,
   });
@@ -161,7 +172,10 @@ class _YoutubeTrailerScreenState extends State<YoutubeTrailerScreen>
     unawaited(
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky),
     );
-    unawaited(initialize());
+    // Paint the player route/loading state before native WebView startup work.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(initialize());
+    });
   }
 
   void changed() {
@@ -281,20 +295,32 @@ class _YoutubeTrailerScreenState extends State<YoutubeTrailerScreen>
     if (!mounted) return;
     final exit = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Exit trailer?'),
-        content: const Text('Stop watching this trailer and return?'),
-        actions: [
-          TextButton(
-            autofocus: true,
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Keep watching'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Exit trailer'),
-          ),
-        ],
+      useRootNavigator: false,
+      builder: (context) => Focus(
+        canRequestFocus: false,
+        onKeyEvent: (_, event) {
+          if (event is KeyDownEvent &&
+              event.logicalKey == LogicalKeyboardKey.escape) {
+            Navigator.pop(context, false);
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: AlertDialog(
+          title: const Text('Exit player?'),
+          content: const Text('Stop playback and return?'),
+          actions: [
+            TextButton(
+              autofocus: true,
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Keep watching'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Exit player'),
+            ),
+          ],
+        ),
       ),
     );
     if (!mounted) return;
@@ -322,9 +348,16 @@ class _YoutubeTrailerScreenState extends State<YoutubeTrailerScreen>
       return KeyEventResult.ignored;
     }
     final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.goBack) {
+    // Android TV dispatches Back through PopScope as well as the keyboard
+    // system. Handling goBack here can open the dialog just before the same
+    // platform event pops it again. Leave Android Back exclusively to
+    // PopScope; Escape remains the desktop/keyboard equivalent.
+    if (key == LogicalKeyboardKey.escape) {
       if (event is KeyDownEvent) unawaited(requestExit());
       return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.goBack) {
+      return KeyEventResult.ignored;
     }
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
@@ -410,7 +443,10 @@ class _YoutubeTrailerScreenState extends State<YoutubeTrailerScreen>
       webViewEnvironment: environment,
       initialData: android
           ? InAppWebViewInitialData(
-              data: youtubeTrailerDocument(widget.videoId),
+              data: youtubeTrailerDocument(
+                widget.videoId,
+                playlist: widget.playlist,
+              ),
               baseUrl: WebUri(trailerPageUrl),
               historyUrl: WebUri(trailerPageUrl),
             )
@@ -426,6 +462,14 @@ class _YoutubeTrailerScreenState extends State<YoutubeTrailerScreen>
         mediaPlaybackRequiresUserGesture: false,
         allowsInlineMediaPlayback: true,
         useHybridComposition: true,
+        cacheEnabled: true,
+        cacheMode: CacheMode.LOAD_DEFAULT,
+        domStorageEnabled: true,
+        rendererPriorityPolicy: RendererPriorityPolicy(
+          rendererRequestedPriority:
+              RendererPriority.RENDERER_PRIORITY_IMPORTANT,
+          waivedWhenNotVisible: false,
+        ),
         // This plugin maps false to LAYER_TYPE_NONE, not SOFTWARE. Inherit
         // the accelerated Activity instead of forcing a cached hardware layer
         // around the WebView's separately composited video surface.
@@ -443,7 +487,9 @@ class _YoutubeTrailerScreenState extends State<YoutubeTrailerScreen>
           contentType: 'text/html',
           contentEncoding: 'utf-8',
           data: Uint8List.fromList(
-            utf8.encode(youtubeTrailerDocument(widget.videoId)),
+            utf8.encode(
+              youtubeTrailerDocument(widget.videoId, playlist: widget.playlist),
+            ),
           ),
           statusCode: 200,
           reasonPhrase: 'OK',
@@ -461,7 +507,12 @@ class _YoutubeTrailerScreenState extends State<YoutubeTrailerScreen>
         controller.addJavaScriptHandler(
           handlerName: 'TrailerEvent',
           callback: (args) {
-            if (current()) bridge.receive(args);
+            if (current()) {
+              if (args.length > 1 && args[0] == 'video' && args[1] is String) {
+                widget.onPlaying?.call(args[1] as String);
+              }
+              bridge.receive(args);
+            }
             return null;
           },
         );
@@ -566,7 +617,7 @@ class _YoutubeTrailerScreenState extends State<YoutubeTrailerScreen>
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              bridge.error ?? 'Loading trailer?',
+                              bridge.error ?? '',
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 fontSize: 13,

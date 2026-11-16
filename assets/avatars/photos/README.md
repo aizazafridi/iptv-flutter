@@ -1,7 +1,1 @@
-# Profile photos
-
-Eight user-supplied JPEGs, bundled locally. `profile_avatar.dart` defines matching
-square, face-focused crops with circular masks. The source photos are unchanged.
-Only these eight photos are offered. Account JSON uses `avatarSet: photos-v1`;
-legacy supplied photo indices 30–37 migrate to 0–7, while retired illustrated
-avatar selections use the first supplied photo. Profile IDs and settings remain.
+Profile portraits are bundled as 256x256 WebP files. Stable indices: original_01 through original_08 = 0-7; existing_01 through existing_08 = 8-15; new_01 through new_08 = 16-23. Images are already square and do not need the old JPEG crop coordinates. Saved profiles continue to use avatarSet photos-v1. Asset additions require a new app build and installation.

@@ -23,7 +23,7 @@ void main() {
       expect(AccountProfile.fromJson(profile.toJson()).avatar, profile.avatar);
       expect(profile.id, 'saved');
     }
-    expect(ProfileAvatar.names.length, 8);
+    expect(ProfileAvatar.names.length, 24);
   });
 
   testWidgets(
@@ -62,7 +62,7 @@ void main() {
       await tester.tap(find.text('Edit'));
       await tester.pumpAndSettle();
       expect(find.text('Edit account'), findsOneWidget);
-      expect(find.byType(ProfileAvatar), findsNWidgets(8));
+      expect(find.byType(ProfileAvatar), findsNWidgets(profileAvatarCount));
       expect(
         tester
             .widget<TextFormField>(find.byType(TextFormField).first)

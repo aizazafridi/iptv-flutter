@@ -22,6 +22,7 @@ import 'smooth_page_route.dart';
 
 class TrailersScreen extends StatefulWidget {
   final VoidCallback? onNavigation;
+  final VoidCallback? onBack;
   final IptvProvider provider;
   final TrailersRepository? repository;
   final TrailerReminders? reminders;
@@ -31,6 +32,7 @@ class TrailersScreen extends StatefulWidget {
     this.repository,
     this.reminders,
     this.onNavigation,
+    this.onBack,
   });
   @override
   State<TrailersScreen> createState() => TrailersScreenState();
@@ -165,13 +167,15 @@ class TrailersScreenState extends State<TrailersScreen> {
 
   Future<void> openDetails(TrailerMovie movie) async {
     final focus = FocusManager.instance.primaryFocus;
-    await Navigator.of(context).push(
-      SmoothPageRoute<void>(
-        builder: (_) => TrailerMovieDetailsScreen(
-          provider: widget.provider,
-          movie: movie,
-          repository: repo,
-          reminders: reminders,
+    unawaited(
+      Navigator.of(context).push(
+        SmoothPageRoute<void>(
+          builder: (_) => TrailerMovieDetailsScreen(
+            provider: widget.provider,
+            movie: movie,
+            repository: repo,
+            reminders: reminders,
+          ),
         ),
       ),
     );
@@ -450,7 +454,7 @@ class TrailersScreenState extends State<TrailersScreen> {
       backgroundColor: const Color(0xff08111c),
       leading: IconButton(
         focusNode: back,
-        onPressed: widget.onNavigation ?? () => Navigator.pop(context),
+        onPressed: widget.onBack ?? () => Navigator.maybePop(context),
         icon: const Icon(Icons.arrow_back),
       ),
       title: const Text('Trailers', style: TextStyle(fontSize: 22)),
@@ -651,6 +655,7 @@ class _TrailerMovieDetailsScreenState extends State<TrailerMovieDetailsScreen> {
   void dispose() {
     actionFocus.dispose();
     backFocus.dispose();
+    detailsScroll.dispose();
     widget.reminders.removeListener(changed);
     super.dispose();
   }
@@ -714,8 +719,23 @@ class _TrailerMovieDetailsScreenState extends State<TrailerMovieDetailsScreen> {
   }
 
   final actionFocus = FocusNode(debugLabel: 'trailer details action');
+  final detailsScroll = ScrollController();
+  void focusActions() {
+    actionFocus.requestFocus();
+    if (detailsScroll.hasClients) {
+      unawaited(
+        detailsScroll.animateTo(
+          0,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+        ),
+      );
+    }
+  }
+
   final backFocus = FocusNode(debugLabel: 'trailer details back');
   final castRail = GlobalKey<MediaHorizontalRailState>();
+  final libraryRail = GlobalKey<MediaHorizontalRailState>();
 
   @override
   Widget build(BuildContext context) {
@@ -778,6 +798,7 @@ class _TrailerMovieDetailsScreenState extends State<TrailerMovieDetailsScreen> {
             ],
             SingleChildScrollView(
               key: const ValueKey('trailer-cinematic-details'),
+              controller: detailsScroll,
               padding: EdgeInsets.fromLTRB(
                 size.width * .045,
                 56,
@@ -862,6 +883,11 @@ class _TrailerMovieDetailsScreenState extends State<TrailerMovieDetailsScreen> {
                           movie.cast.isNotEmpty &&
                           !lite) {
                         castRail.currentState?.focusCurrent();
+                        return KeyEventResult.handled;
+                      }
+                      if (event.logicalKey == LogicalKeyboardKey.arrowDown &&
+                          matches?.isNotEmpty == true) {
+                        libraryRail.currentState?.focusCurrent();
                         return KeyEventResult.handled;
                       }
                       return KeyEventResult.ignored;
@@ -979,8 +1005,8 @@ class _TrailerMovieDetailsScreenState extends State<TrailerMovieDetailsScreen> {
                         count: movie.cast.length,
                         width: 144,
                         height: 150,
-                        up: actionFocus.requestFocus,
-                        down: () {},
+                        up: focusActions,
+                        down: () => libraryRail.currentState?.focusCurrent(),
                         itemBuilder: (index, node) {
                           final person = movie.cast[index];
                           return Padding(
@@ -991,6 +1017,7 @@ class _TrailerMovieDetailsScreenState extends State<TrailerMovieDetailsScreen> {
                                 person.name,
                                 person.character,
                                 TrailerMovie.image(person.profilePath, 'w185'),
+                                person.personId,
                               ),
                             ),
                           );
@@ -1018,19 +1045,103 @@ class _TrailerMovieDetailsScreenState extends State<TrailerMovieDetailsScreen> {
                       'Available in My IPTV',
                       style: TextStyle(fontSize: 24 * scale),
                     ),
-                    for (final item in matches!)
-                      TextButton.icon(
-                        onPressed: () => Navigator.of(context).push(
-                          SmoothPageRoute<void>(
-                            builder: (_) => DetailsScreen(
-                              provider: widget.provider,
-                              item: item,
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      height: 142,
+                      child: MediaHorizontalRail(
+                        key: libraryRail,
+                        count: matches!.length,
+                        width: 156,
+                        height: 142,
+                        up: () {
+                          if (movie.cast.isNotEmpty && !lite) {
+                            castRail.currentState?.focusCurrent();
+                          } else {
+                            focusActions();
+                          }
+                        },
+                        down: () {},
+                        itemBuilder: (index, node) {
+                          final item = matches![index];
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 10),
+                            child: TextButton(
+                              focusNode: node,
+                              style:
+                                  TextButton.styleFrom(
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    padding: const EdgeInsets.all(6),
+                                    foregroundColor: Colors.white,
+                                    backgroundColor: const Color(0xaa262d37),
+                                  ).copyWith(
+                                    backgroundColor:
+                                        WidgetStateProperty.resolveWith(
+                                          (states) =>
+                                              states.contains(
+                                                WidgetState.focused,
+                                              )
+                                              ? const Color(0xff354962)
+                                              : const Color(0xaa262d37),
+                                        ),
+                                    foregroundColor:
+                                        const WidgetStatePropertyAll(
+                                          Colors.white,
+                                        ),
+                                    side: WidgetStateProperty.resolveWith(
+                                      (states) => BorderSide(
+                                        color:
+                                            states.contains(WidgetState.focused)
+                                            ? const Color(0xff64b5f6)
+                                            : Colors.transparent,
+                                        width: 2,
+                                      ),
+                                    ),
+                                  ),
+                              onPressed: () => Navigator.of(context).push(
+                                SmoothPageRoute<void>(
+                                  builder: (_) => DetailsScreen(
+                                    provider: widget.provider,
+                                    item: item,
+                                  ),
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Expanded(
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(6),
+                                      child: !lite && item.artwork != null
+                                          ? SharedArtworkImage(
+                                              imageUrl: item.artwork.toString(),
+                                              fit: BoxFit.cover,
+                                              errorWidget: (_, _, _) =>
+                                                  const Icon(
+                                                    Icons.movie_outlined,
+                                                  ),
+                                            )
+                                          : const ColoredBox(
+                                              color: Color(0xff101722),
+                                              child: Icon(Icons.movie_outlined),
+                                            ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    item.name,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                        ),
-                        icon: const Icon(Icons.movie_outlined),
-                        label: Text(item.name),
+                          );
+                        },
                       ),
+                    ),
                   ],
                 ],
               ),
@@ -1043,7 +1154,7 @@ class _TrailerMovieDetailsScreenState extends State<TrailerMovieDetailsScreen> {
                 onKeyEvent: (_, event) {
                   if (event is KeyDownEvent &&
                       event.logicalKey == LogicalKeyboardKey.arrowDown) {
-                    actionFocus.requestFocus();
+                    focusActions();
                     return KeyEventResult.handled;
                   }
                   return KeyEventResult.ignored;

@@ -11,7 +11,6 @@ import 'package:iptv_flutter/application/provider_registry.dart';
 import 'package:iptv_flutter/data/credential_store.dart';
 import 'package:iptv_flutter/domain/models.dart';
 import 'package:iptv_flutter/presentation/home_screen.dart';
-import 'package:iptv_flutter/presentation/browse_screen.dart';
 import 'tv_guide_screen_test.dart' show GuideProvider;
 
 void main() {
@@ -19,7 +18,7 @@ void main() {
     'Fire TV starts at Home and follows sidebar to Live TV to On Now',
     (tester) async {
       FlutterSecureStorage.setMockInitialValues({});
-      tester.view.physicalSize = const Size(960, 540);
+      tester.view.physicalSize = const Size(1280, 720);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -62,29 +61,25 @@ void main() {
       );
       expect(
         tester.getSize(find.byKey(const ValueKey('dashboard-sidebar'))).width,
-        172,
+        230,
       );
       final sidebar = find.byKey(const ValueKey('dashboard-sidebar'));
       expect(
         find.descendant(of: sidebar, matching: find.byType(Scrollable)),
-        findsNothing,
+        findsOneWidget,
       );
       expect(
         find.descendant(of: sidebar, matching: find.text('Home')),
         findsOneWidget,
       );
-      final sidebarRect = tester.getRect(sidebar);
-      final buttons = find.descendant(
-        of: sidebar,
-        matching: find.byType(TextButton),
-      );
-      for (final element in buttons.evaluate()) {
-        final rect = tester.getRect(find.byWidget(element.widget));
-        expect(rect.top, greaterThanOrEqualTo(sidebarRect.top));
-        expect(rect.bottom, lessThanOrEqualTo(sidebarRect.bottom));
-      }
+      final homeButton = find
+          .descendant(of: sidebar, matching: find.byType(TextButton))
+          .first;
+      expect(tester.getSize(homeButton).height, 44);
+      expect(tester.widget<Icon>(find.byIcon(Icons.home_outlined)).size, 23);
+      expect(tester.widget<Text>(find.text('Home')).style?.fontSize, 14);
       final continueTitle = find.text('Continue movie');
-      expect(tester.getBottomRight(continueTitle).dy, lessThanOrEqualTo(540));
+      expect(tester.getBottomRight(continueTitle).dy, lessThanOrEqualTo(720));
       Focus.of(tester.element(continueTitle)).requestFocus();
       await tester.pumpAndSettle();
       final dashboardScroll = tester
@@ -95,7 +90,7 @@ void main() {
       expect(dashboardScroll.offset, 0);
       expect(
         tester.getSize(find.byKey(const ValueKey('dashboard-sidebar'))).width,
-        172,
+        230,
       );
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
       await tester.pumpAndSettle();
@@ -109,7 +104,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         tester.getSize(find.byKey(const ValueKey('dashboard-sidebar'))).width,
-        172,
+        230,
       );
       expect(
         FocusManager.instance.primaryFocus?.debugLabel,
@@ -119,7 +114,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         FocusManager.instance.primaryFocus?.debugLabel,
-        'dashboard nav Movies',
+        'dashboard nav TV Guide',
       );
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.pumpAndSettle();
@@ -139,46 +134,7 @@ void main() {
         FocusManager.instance.primaryFocus?.debugLabel,
         'dashboard Search',
       );
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await tester.pumpAndSettle();
-      expect(
-        Focus.of(
-          tester.element(find.byIcon(Icons.switch_account_outlined)),
-        ).hasFocus,
-        isTrue,
-      );
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await tester.pumpAndSettle();
-      expect(
-        Focus.of(tester.element(find.byIcon(Icons.settings_outlined))).hasFocus,
-        isTrue,
-      );
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-      await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-      await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-      await tester.pumpAndSettle();
-      expect(
-        FocusManager.instance.primaryFocus?.debugLabel,
-        'dashboard Search',
-      );
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await tester.pumpAndSettle();
-      expect(
-        FocusManager.instance.primaryFocus?.debugLabel,
-        'dashboard On Now',
-      );
-      await tester.sendKeyEvent(LogicalKeyboardKey.select);
-      await tester.pumpAndSettle();
-      expect(find.byType(BrowseScreen), findsNothing);
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
       await tester.pumpAndSettle();
       expect(
         FocusManager.instance.primaryFocus?.debugLabel,
@@ -188,10 +144,45 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         FocusManager.instance.primaryFocus?.debugLabel,
-        'dashboard nav Movies',
+        'dashboard nav Home',
       );
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'dashboard Live TV',
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
       await tester.pumpAndSettle();
+      expect(find.byType(SeriesCatalogScreen), findsOneWidget);
+      expect(
+        tester.getSize(find.byKey(const ValueKey('dashboard-sidebar'))).width,
+        72,
+      );
+      Focus.of(
+        tester.element(
+          find.descendant(
+            of: find.byKey(const ValueKey('dashboard-sidebar')),
+            matching: find.byIcon(Icons.movie_outlined),
+          ),
+        ),
+      ).requestFocus();
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(find.byKey(const ValueKey('dashboard-sidebar'))).width,
+        72,
+      );
+      expect(find.byType(SeriesCatalogScreen), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(find.byKey(const ValueKey('dashboard-sidebar'))).width,
+        72,
+      );
       expect(find.byType(SeriesCatalogScreen), findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
@@ -205,6 +196,53 @@ void main() {
       appearance.dispose();
     },
   );
+  for (final size in [
+    (physical: const Size(1280, 720), ratio: 1.0, label: '720p'),
+    (physical: const Size(1920, 1080), ratio: 1.0, label: '1080p'),
+    (physical: const Size(3840, 2160), ratio: 2.0, label: '4K scaled'),
+  ]) {
+    testWidgets('compact sidebar fits ${size.label}', (tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      tester.view.physicalSize = size.physical;
+      tester.view.devicePixelRatio = size.ratio;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final session = Session(ProviderRegistry(), const CredentialStore())
+        ..provider = GuideProvider()
+        ..account = const Account('demo', 'Active', null)
+        ..loading = false;
+      final appearance = AppAppearance();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.dark(),
+          home: HomeScreen(session: session, appearance: appearance),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final sidebar = find.byKey(const ValueKey('dashboard-sidebar'));
+      expect(tester.getSize(sidebar).width, 230);
+      expect(tester.takeException(), isNull);
+      final navigation = find.descendant(
+        of: sidebar,
+        matching: find.byKey(const ValueKey('dashboard-navigation-list')),
+      );
+      expect(navigation, findsOneWidget);
+      final scrollable = find.descendant(
+        of: navigation,
+        matching: find.byType(Scrollable),
+      );
+      final position = tester.state<ScrollableState>(scrollable).position;
+      expect(position.maxScrollExtent, 0);
+      if (size.label != '720p') {
+        expect(find.text('MAIN'), findsOneWidget);
+        expect(find.text('DISCOVER'), findsOneWidget);
+        expect(find.text('TOOLS'), findsOneWidget);
+      }
+      await tester.pumpWidget(const SizedBox());
+      session.dispose();
+      appearance.dispose();
+    });
+  }
   testWidgets('dashboard requires two Back presses before exiting', (
     tester,
   ) async {

@@ -175,7 +175,7 @@ class SubtitleOption {
   const SubtitleOption(this.id, this.label, {this.language, this.codec});
 }
 
-const profileAvatarCount = 8;
+const profileAvatarCount = 24;
 
 class AccountProfile {
   final String id, name;

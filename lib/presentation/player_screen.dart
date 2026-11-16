@@ -18,6 +18,7 @@ import '../data/video_recordings.dart';
 import '../playback/video_recording_engine.dart';
 import 'title_access.dart';
 import 'next_episode_countdown.dart';
+import '../application/radio_playback_service.dart';
 import 'live_multiview_screen.dart';
 import 'dart:async';
 import '../application/watch_history.dart';
@@ -510,8 +511,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (!mounted || source.isLive || advancingEpisode) return;
     final length = upNextDuration;
     final nearEnd =
-        length > const Duration(seconds: 30) &&
-        position >= length - const Duration(seconds: 30);
+        length > nextEpisodeCountdownDuration &&
+        position >= length - nextEpisodeCountdownDuration;
     final visible =
         nextEpisode != null &&
         !autoNextCancelled &&
@@ -521,7 +522,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         autoplayNext &&
         (episodeCompleted ||
             (length > Duration.zero &&
-                position >= length - const Duration(seconds: 15)));
+                position >= length - nextEpisodeCountdownDuration));
     if (visible != upNextVisible || countdown != showAutoNext) {
       setState(() {
         upNextVisible = visible;
@@ -1579,6 +1580,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   @override
   void initState() {
     super.initState();
+    unawaited(RadioPlaybackService.stopIfActive());
     WidgetsBinding.instance.addObserver(this);
     guideVisible = widget.initialGuide;
     if (liveTvMode || widget.initialFullscreen || !source.isLive) {

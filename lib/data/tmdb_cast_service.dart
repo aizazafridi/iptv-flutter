@@ -9,16 +9,19 @@ import '../domain/models.dart';
 class MovieCredit {
   final String name, role;
   final Uri? photo;
-  const MovieCredit(this.name, this.role, [this.photo]);
+  final int? personId;
+  const MovieCredit(this.name, this.role, [this.photo, this.personId]);
   Map<String, dynamic> toJson() => {
     'name': name,
     'role': role,
     'photo': photo?.toString(),
+    'personId': personId,
   };
   factory MovieCredit.fromJson(Map<String, dynamic> row) => MovieCredit(
     row['name'] as String,
     row['role'] as String,
     row['photo'] == null ? null : Uri.tryParse(row['photo'] as String),
+    (row['personId'] as num?)?.toInt(),
   );
 }
 
@@ -133,9 +136,7 @@ class TmdbCastService {
       );
       return Future.value([]);
     }
-    final id = info.item.type == ContentType.series
-        ? 'credits:v2:${key(info)}'
-        : key(info);
+    final id = 'credits:v3:${key(info)}';
     if (_cache.containsKey(id)) {
       ArtworkMetrics.record(
         'metadata_cache',
@@ -285,6 +286,7 @@ class TmdbCastService {
                           ?.toString() ??
                       'Cast'),
               photo(row['profile_path']),
+              (row['id'] as num?)?.toInt(),
             ),
         for (final row in (data['crew'] as List? ?? []).whereType<Map>())
           if (row['job'] == 'Director' &&
@@ -293,6 +295,7 @@ class TmdbCastService {
               '${row['name']}',
               'Director',
               photo(row['profile_path']),
+              (row['id'] as num?)?.toInt(),
             ),
       ];
       if (people.isEmpty) return [];

@@ -39,10 +39,10 @@ void main() {
     bridge.receive(['state', 1]);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
-    expect(find.text('Exit trailer?'), findsOneWidget);
+    expect(find.text('Exit player?'), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await tester.pumpAndSettle();
-    expect(find.text('Exit trailer?'), findsNothing);
+    expect(find.text('Exit player?'), findsNothing);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
@@ -177,6 +177,12 @@ void main() {
       expect(html, contains('<script async src='));
       expect(html, contains('origin=${Uri.encodeComponent(trailerOrigin)}'));
       expect(html, contains('strict-origin-when-cross-origin'));
+      expect(html, contains('bufferedAhead()>=10'));
+      expect(html, contains('Date.now()+6000'));
+      expect(
+        html,
+        isNot(contains('updateState(player.getPlayerState());player.playVideo()')),
+      );
       expect(() => youtubeTrailerDocument('</script>'), throwsFormatException);
       expect(trailerErrorMessage(150), contains('does not allow'));
       expect(trailerErrorMessage(100), contains('private'));
@@ -244,17 +250,17 @@ void main() {
       bridge!.receive(['state', 1]);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
-      expect(find.text('Exit trailer?'), findsOneWidget);
+      expect(find.text('Exit player?'), findsOneWidget);
       expect(find.byType(YoutubeTrailerScreen), findsOneWidget);
       expect(commands.last, contains('pauseVideo'));
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
       await tester.pumpAndSettle();
-      expect(find.text('Exit trailer?'), findsNothing);
+      expect(find.text('Exit player?'), findsNothing);
       expect(commands.last, contains('playVideo'));
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(find.text('Exit trailer?'), findsOneWidget);
-      await tester.tap(find.text('Exit trailer'));
+      expect(find.text('Exit player?'), findsOneWidget);
+      await tester.tap(find.text('Exit player'));
       await tester.pumpAndSettle();
       expect(find.byType(YoutubeTrailerScreen), findsNothing);
       expect(find.text('Trailer'), findsOneWidget);

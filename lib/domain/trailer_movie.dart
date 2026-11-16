@@ -1,16 +1,20 @@
 class TrailerCastMember {
+  final int? personId;
   final String name, character, profilePath;
   const TrailerCastMember({
     required this.name,
+    this.personId,
     this.character = '',
     this.profilePath = '',
   });
   factory TrailerCastMember.fromJson(Map row) => TrailerCastMember(
+    personId: (row['id'] as num?)?.toInt(),
     name: row['name'] as String? ?? '',
     character: row['character'] as String? ?? '',
     profilePath: row['profile_path'] as String? ?? '',
   );
   Map<String, dynamic> toJson() => {
+    'id': personId,
     'name': name,
     'character': character,
     'profile_path': profilePath,

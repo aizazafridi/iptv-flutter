@@ -72,7 +72,14 @@ set(LIBMPV_SHA256 "7c147cb7ceaba717414e782ef4398de728f679db6e86daaa8aeb175670cb7
 
 # Download location of the libmpv archive.
 set(LIBMPV_ARCHIVE "${CMAKE_BINARY_DIR}/${LIBMPV}")
-set(LIBMPV_SRC "${CMAKE_BINARY_DIR}/libmpv-cc-20261108")
+# package:media_kit_video uses this conventional directory directly.
+set(LIBMPV_SRC "${CMAKE_BINARY_DIR}/libmpv")
+set(LIBMPV_MARKER "${LIBMPV_SRC}/.streamora-20261108")
+
+# Do not silently reuse a different libmpv left by an older incremental build.
+if(EXISTS "${LIBMPV_SRC}" AND NOT EXISTS "${LIBMPV_MARKER}")
+  file(REMOVE_RECURSE "${LIBMPV_SRC}")
+endif()
 
 download_and_verify(
   ${LIBMPV_URL}
@@ -85,16 +92,19 @@ check_directory_exists_and_not_empty(${LIBMPV_SRC} LIBMPV_SRC_VALID)
 # Extract the libmpv archive.
 if(NOT LIBMPV_SRC_VALID)
   message(STATUS "Extracting ${LIBMPV}...")
-  make_directory("${LIBMPV_SRC}")
-  add_custom_target("${PROJECT_NAME}_LIBMPV_EXTRACT" ALL)
-  add_custom_command(
-    TARGET "${PROJECT_NAME}_LIBMPV_EXTRACT"
-    COMMAND "${CMAKE_COMMAND}" -E tar xzf "\"${LIBMPV_ARCHIVE}\""
-    COMMAND xcopy "\"${LIBMPV_SRC}/include/mpv\"" "\"${LIBMPV_SRC}/mpv\"" /E /H /C /I
-    COMMAND rmdir "\"${LIBMPV_SRC}/include\"" /S /Q
-    COMMAND ren "\"${LIBMPV_SRC}/mpv\"" "\"include\""
+  file(MAKE_DIRECTORY "${LIBMPV_SRC}")
+  execute_process(
+    COMMAND "${CMAKE_COMMAND}" -E tar xzf "${LIBMPV_ARCHIVE}"
     WORKING_DIRECTORY "${LIBMPV_SRC}"
+    RESULT_VARIABLE LIBMPV_EXTRACT_RESULT
   )
+  if(NOT LIBMPV_EXTRACT_RESULT EQUAL 0 OR NOT EXISTS "${LIBMPV_SRC}/include/mpv/client.h")
+    message(FATAL_ERROR "Failed to extract the required libmpv development headers.")
+  endif()
+  file(RENAME "${LIBMPV_SRC}/include/mpv" "${LIBMPV_SRC}/mpv-include")
+  file(REMOVE_RECURSE "${LIBMPV_SRC}/include")
+  file(RENAME "${LIBMPV_SRC}/mpv-include" "${LIBMPV_SRC}/include")
+  file(WRITE "${LIBMPV_MARKER}" "${LIBMPV_SHA256}\n")
 endif()
 
 # ------------------------------------------------------------------------------
@@ -121,13 +131,15 @@ check_directory_exists_and_not_empty(${ANGLE_SRC} ANGLE_SRC_VALID)
 # Extract the ANGLE archive.
 if(NOT ANGLE_SRC_VALID)
   message(STATUS "Extracting ${ANGLE}...")
-  make_directory("${ANGLE_SRC}")
-  add_custom_target("${PROJECT_NAME}_ANGLE_EXTRACT" ALL)
-  add_custom_command(
-    TARGET "${PROJECT_NAME}_ANGLE_EXTRACT"
-    COMMAND "${CMAKE_COMMAND}" -E tar xzf "\"${ANGLE_ARCHIVE}\""
+  file(MAKE_DIRECTORY "${ANGLE_SRC}")
+  execute_process(
+    COMMAND "${CMAKE_COMMAND}" -E tar xzf "${ANGLE_ARCHIVE}"
     WORKING_DIRECTORY "${ANGLE_SRC}"
+    RESULT_VARIABLE ANGLE_EXTRACT_RESULT
   )
+  if(NOT ANGLE_EXTRACT_RESULT EQUAL 0 OR NOT EXISTS "${ANGLE_SRC}/include")
+    message(FATAL_ERROR "Failed to extract the required ANGLE development files.")
+  endif()
 endif()
 
 # ------------------------------------------------------------------------------
