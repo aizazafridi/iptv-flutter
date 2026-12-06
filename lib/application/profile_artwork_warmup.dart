@@ -48,7 +48,12 @@ Future<void> warmTrailerArtwork({
   }
 
   try {
-    await Future.wait(TrailerCollection.values.map(collection)).timeout(budget);
+    await (() async {
+      for (final kind in TrailerCollection.values) {
+        if (!active || BrowsingModeSettings.instance.lite) break;
+        await collection(kind);
+      }
+    })().timeout(budget);
   } on TimeoutException {
     // Share the existing bounded login window.
   } finally {
@@ -110,7 +115,7 @@ Future<void> warmProfileArtwork(
   }
 
   try {
-    await Future.wait(List.generate(4, (_) => worker())).timeout(budget);
+    await worker().timeout(budget);
   } on TimeoutException {
     // Login remains usable even when an upstream image host is unavailable.
   } finally {

@@ -7,9 +7,7 @@ import '../data/tmdb_cast_service.dart';
 Future<void> showCastWikipedia(BuildContext context, MovieCredit credit) async {
   if (ModalRoute.of(context)?.isCurrent != true) return;
   final focus = FocusManager.instance.primaryFocus;
-  final result = PersonWikipedia.instance
-      .lookup(credit.personId)
-      .timeout(const Duration(seconds: 12));
+  final result = PersonWikipedia.instance.forCredit(credit);
   await showDialog<void>(
     context: context,
     builder: (context) => Focus(
@@ -46,7 +44,11 @@ Future<void> showCastWikipedia(BuildContext context, MovieCredit credit) async {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Text('Scan to open Wikipedia on your phone.'),
+                    Text(
+                      uri.path == '/wiki/Special:Search'
+                          ? 'Scan to find ${credit.name} on Wikipedia.'
+                          : 'Scan to open Wikipedia on your phone.',
+                    ),
                     const SizedBox(height: 16),
                     QrImageView(
                       data: uri.toString(),

@@ -134,46 +134,50 @@ class XtreamProvider
     final idField = type == ContentType.series ? 'series_id' : 'stream_id';
     // Providers sometimes include blank separator entries. Keep valid channels
     // available even when one catalogue entry has no usable identifier.
-    return rows
-        .whereType<Map<String, dynamic>>()
-        .where((row) => _text(row[idField]).trim().isNotEmpty)
-        .map((row) {
-          final direct = _image(row['direct_source']);
-          if (direct != null) {
-            _directSources['${type.name}:${row[idField]}'] = direct;
-          } else {
-            _directSources.remove('${type.name}:${row[idField]}');
-          }
-          return ContentItem(
-            tmdbId: int.tryParse(_text(row['tmdb_id'] ?? row['tmdb'])),
-            id: _required(
-              row,
-              type == ContentType.series ? 'series_id' : 'stream_id',
-            ),
-            name: _text(row['name']).trim().isEmpty
-                ? '${type.label} ${row[idField]}'
-                : _text(row['name']),
-            type: type,
-            artwork: _image(row['stream_icon'] ?? row['cover']),
-            extension: row['container_extension']?.toString(),
-            categoryId: row['category_id']?.toString() ?? categoryId,
-            rating: _rating(row['rating']),
-            releaseYear: int.tryParse(
-              RegExp(r'\b(?:19|20)\d{2}\b')
-                      .firstMatch(
-                        _text(row['releaseDate'] ?? row['releasedate']),
-                      )
-                      ?.group(0) ??
-                  '',
-            ),
-            addedAt:
-                _timestamp(row['added']) ??
-                (type == ContentType.series
-                    ? _timestamp(row['last_modified'])
-                    : null),
-          );
-        })
-        .toList();
+    final items = <ContentItem>[];
+    final yearPattern = RegExp(r'\b(?:19|20)\d{2}\b');
+    for (var i = 0; i < rows.length; i++) {
+      // Large responses must leave time for frames and remote input.
+      if (i > 0 && i % 256 == 0) await Future<void>.delayed(Duration.zero);
+      final row = rows[i];
+      if (row is! Map<String, dynamic> || _text(row[idField]).trim().isEmpty)
+        continue;
+      final direct = _image(row['direct_source']);
+      if (direct != null) {
+        _directSources['${type.name}:${row[idField]}'] = direct;
+      } else {
+        _directSources.remove('${type.name}:${row[idField]}');
+      }
+      items.add(
+        ContentItem(
+          tmdbId: int.tryParse(_text(row['tmdb_id'] ?? row['tmdb'])),
+          id: _required(
+            row,
+            type == ContentType.series ? 'series_id' : 'stream_id',
+          ),
+          name: _text(row['name']).trim().isEmpty
+              ? '${type.label} ${row[idField]}'
+              : _text(row['name']),
+          type: type,
+          artwork: _image(row['stream_icon'] ?? row['cover']),
+          extension: row['container_extension']?.toString(),
+          categoryId: row['category_id']?.toString() ?? categoryId,
+          rating: _rating(row['rating']),
+          releaseYear: int.tryParse(
+            yearPattern
+                    .firstMatch(_text(row['releaseDate'] ?? row['releasedate']))
+                    ?.group(0) ??
+                '',
+          ),
+          addedAt:
+              _timestamp(row['added']) ??
+              (type == ContentType.series
+                  ? _timestamp(row['last_modified'])
+                  : null),
+        ),
+      );
+    }
+    return items;
   }
 
   Uri? _trailer(dynamic value) {

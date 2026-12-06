@@ -1,11 +1,29 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:iptv_flutter/data/person_wikipedia.dart';
 import 'package:iptv_flutter/data/tmdb_cast_service.dart';
 import 'package:iptv_flutter/presentation/cinematic_movie_details.dart';
 
 void main() {
+  test('resolves provider cast by name without a TMDB person ID', () async {
+    final service = PersonWikipedia(
+      fetch: (uri) async {
+        expect(uri.queryParameters['titles'], contains('Example (actor)'));
+        return {
+          'query': {
+            'pages': [
+              {'title': 'Example', 'description': 'English village'},
+              {'title': 'Example (actor)', 'description': 'American actor'},
+            ],
+          },
+        };
+      },
+    );
+    final uri = await service.forCredit(const MovieCredit('Example', 'Cast'));
+    expect(uri.toString(), 'https://en.wikipedia.org/wiki/Example_(actor)');
+  });
   test('uses person identity and caches the exact English article', () async {
     var calls = 0;
     final service = PersonWikipedia(
@@ -66,7 +84,7 @@ void main() {
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await tester.pumpAndSettle();
-    expect(find.text('Wikipedia page unavailable.'), findsOneWidget);
+    expect(find.byType(QrImageView), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);

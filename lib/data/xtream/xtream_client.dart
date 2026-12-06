@@ -91,15 +91,32 @@ class XtreamClient {
       }
       buffer.add(chunk);
     }
-    final bytes = buffer.takeBytes();
+    final payload = TransferableTypedData.fromList([buffer.takeBytes()]);
     try {
       // Parsing large series lists off the UI isolate keeps navigation responsive.
-      return await Isolate.run(
-        () => jsonDecode(utf8.decode(bytes).replaceFirst('\uFEFF', '')),
-      );
+      return await Isolate.run(() => _decodePayload(payload));
     } catch (_) {
       throw const ProviderException('Server returned invalid JSON.');
     }
+  }
+
+  static Future<dynamic> _decodePayload(TransferableTypedData payload) {
+    final bytes = payload.materialize().asUint8List();
+    Iterable<List<int>> chunks() sync* {
+      const size = 64 * 1024;
+      for (int start = 0; start < bytes.length; start += size) {
+        yield Uint8List.sublistView(
+          bytes,
+          start,
+          (start + size).clamp(0, bytes.length),
+        );
+      }
+    }
+
+    // Avoid retaining a second, full-sized string while decoding the catalog.
+    return Stream.fromIterable(
+      chunks(),
+    ).transform(utf8.decoder).transform(json.decoder).single;
   }
 
   Uri stream(String kind, String id, String extension) {

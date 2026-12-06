@@ -118,7 +118,7 @@ void main() {
       expect(downloads, 0);
     },
   );
-  test('startup keeps no more than four image jobs active', () async {
+  test('each startup poster batch downloads one image at a time', () async {
     var active = 0, peak = 0;
     final items = List.generate(
       12,
@@ -138,7 +138,7 @@ void main() {
         active--;
       },
     );
-    expect(peak, 4);
+    expect(peak, 1);
     expect(active, 0);
   });
 }

@@ -197,6 +197,7 @@ void main() {
     },
   );
   for (final size in [
+    (physical: const Size(1280, 720), ratio: 1.5, label: 'scaled TV'),
     (physical: const Size(1280, 720), ratio: 1.0, label: '720p'),
     (physical: const Size(1920, 1080), ratio: 1.0, label: '1080p'),
     (physical: const Size(3840, 2160), ratio: 2.0, label: '4K scaled'),
@@ -231,8 +232,11 @@ void main() {
         of: navigation,
         matching: find.byType(Scrollable),
       );
-      final position = tester.state<ScrollableState>(scrollable).position;
-      expect(position.maxScrollExtent, 0);
+      expect(scrollable, findsNothing);
+      expect(
+        tester.getBottomRight(find.text('Phone companion')).dy,
+        lessThanOrEqualTo(tester.getBottomRight(sidebar).dy),
+      );
       if (size.label != '720p') {
         expect(find.text('MAIN'), findsOneWidget);
         expect(find.text('DISCOVER'), findsOneWidget);

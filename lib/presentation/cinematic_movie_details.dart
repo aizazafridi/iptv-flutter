@@ -842,14 +842,14 @@ class _CinematicMovieDetailsState extends State<CinematicMovieDetails> {
                                             ),
                                           ),
                                           const SizedBox(height: 6),
-                                          SizedBox(
-                                            height: 36,
+                                          ConstrainedBox(
+                                            constraints: const BoxConstraints(minHeight: 36),
                                             child: Text(
                                               movieDisplayTitle(item.name),
                                               maxLines: 2,
                                               overflow: TextOverflow.ellipsis,
                                               style: const TextStyle(
-                                                fontSize: 13,
+                                                fontSize: 12,
                                                 height: 1.2,
                                               ),
                                             ),

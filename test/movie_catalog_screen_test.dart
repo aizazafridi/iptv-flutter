@@ -86,6 +86,10 @@ void main() {
           await tester.pumpAndSettle();
           key.currentState!.showGrid('0');
           await tester.pumpAndSettle();
+          expect(
+            find.byKey(const ValueKey('series-featured-hero')),
+            findsNothing,
+          );
           final controls = find.byKey(const ValueKey('catalog-grid-controls'));
           final search = find.byType(TextField);
           expect(

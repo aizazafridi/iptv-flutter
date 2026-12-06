@@ -1,0 +1,308 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+import 'sync_config.dart';
+
+class DeviceAuthorization {
+  final String deviceCode, userCode, verificationUrl;
+  final DateTime expires;
+  final int interval;
+  DeviceAuthorization(
+    this.deviceCode,
+    this.userCode,
+    this.verificationUrl,
+    this.expires,
+    this.interval,
+  );
+  bool cancelled = false;
+  void cancel() => cancelled = true;
+}
+
+class GoogleTvAuth {
+  final http.Client client;
+  final FlutterSecureStorage storage;
+  final String clientId, clientSecret;
+  final DateTime Function() now;
+  final Future<void> Function(Duration) sleep;
+  static const tokenKey = 'cloud_sync_tokens_v1';
+  Map<String, dynamic>? _tokens;
+  int _generation = 0;
+  Future<String>? _refreshing;
+  Future<void> _tokenWrites = Future.value();
+  GoogleTvAuth(
+    this.client,
+    this.storage, {
+    this.clientId = GoogleTvConfig.clientId,
+    this.clientSecret = GoogleTvConfig.clientSecret,
+    DateTime Function()? now,
+    Future<void> Function(Duration)? sleep,
+  }) : now = now ?? DateTime.now,
+       sleep = sleep ?? Future<void>.delayed;
+  bool get connected => _tokens != null;
+  Future<void> load() async {
+    final raw = await storage.read(key: tokenKey);
+    if (raw == null) {
+      _tokens = null;
+      return;
+    }
+    try {
+      final tokens = Map<String, dynamic>.from(jsonDecode(raw));
+      if (tokens['access_token'] is! String ||
+          (tokens['access_token'] as String).isEmpty ||
+          tokens['refresh_token'] is! String ||
+          (tokens['refresh_token'] as String).isEmpty ||
+          tokens['expires'] is! String ||
+          DateTime.tryParse(tokens['expires']) == null) {
+        throw const FormatException();
+      }
+      _tokens = tokens;
+    } catch (_) {
+      // Corrupt authentication is recoverable by connecting again; never clear
+      // IPTV configuration or cloud files as a consequence.
+      await storage.delete(key: tokenKey);
+      _tokens = null;
+    }
+  }
+
+  Future<Map<String, dynamic>> _post(
+    String path,
+    Map<String, String> body,
+  ) async {
+    try {
+      final response = await client
+          .post(Uri.https('oauth2.googleapis.com', path), body: body)
+          .timeout(const Duration(seconds: 25));
+      if (response.bodyBytes.length > 65536) throw const FormatException();
+      if (response.statusCode == 429 || response.statusCode >= 500) {
+        return {
+          'error': 'temporarily_unavailable',
+          'retry_after': int.tryParse(response.headers['retry-after'] ?? ''),
+        };
+      }
+      final data = Map<String, dynamic>.from(jsonDecode(response.body));
+      return data;
+    } on SyncException {
+      rethrow;
+    } catch (_) {
+      throw const SyncException(
+        'Google is unreachable. Your data is still saved on this device.',
+        retryable: true,
+      );
+    }
+  }
+
+  Future<DeviceAuthorization> begin() async {
+    if (clientId.isEmpty || clientSecret.isEmpty) {
+      throw const SyncException(
+        'This build needs GOOGLE_TV_CLIENT_ID and GOOGLE_TV_CLIENT_SECRET configured.',
+      );
+    }
+    final data = await _post('/device/code', {
+      'client_id': clientId,
+      'scope': GoogleTvConfig.scope,
+    });
+    if (data['error'] != null || data['error_code'] != null) {
+      throw const SyncException(
+        'Google could not start authorization. Check the TV OAuth client and try again.',
+      );
+    }
+    final url = Uri.tryParse(data['verification_url'] as String? ?? '');
+    final duration = data['expires_in'];
+    final interval = data['interval'];
+    if (url == null ||
+        url.scheme != 'https' ||
+        !(url.host == 'google.com' || url.host.endsWith('.google.com')) ||
+        duration is! int ||
+        duration <= 0 ||
+        duration > 3600 ||
+        interval is! int ||
+        interval <= 0 ||
+        interval > 300 ||
+        data['device_code'] is! String ||
+        data['user_code'] is! String) {
+      throw const SyncException(
+        'Google returned an invalid authorization response.',
+      );
+    }
+    return DeviceAuthorization(
+      data['device_code'],
+      data['user_code'],
+      url.toString(),
+      now().add(Duration(seconds: duration)),
+      interval,
+    );
+  }
+
+  Future<bool> authorize(DeviceAuthorization request) async {
+    final generation = _generation;
+    var interval = request.interval;
+    var failures = 0;
+    while (!request.cancelled &&
+        generation == _generation &&
+        now().isBefore(request.expires)) {
+      await sleep(Duration(seconds: interval));
+      if (request.cancelled || generation != _generation) return false;
+      if (!now().isBefore(request.expires)) break;
+      Map<String, dynamic> data;
+      try {
+        data = await _post('/token', {
+          'client_id': clientId,
+          'client_secret': clientSecret,
+          'device_code': request.deviceCode,
+          'grant_type': 'urn:ietf:params:oauth:grant-type:device_code',
+        });
+      } on SyncException {
+        if (++failures > 4) rethrow;
+        interval = (interval * 2).clamp(request.interval, 300);
+        continue;
+      }
+      if (request.cancelled || generation != _generation) return false;
+      switch (data['error']) {
+        case 'authorization_pending':
+          continue;
+        case 'slow_down':
+          interval += 5;
+          continue;
+        case 'temporarily_unavailable':
+          if (++failures > 4) {
+            throw const SyncException(
+              'Google is busy. Please try connecting later.',
+              retryable: true,
+            );
+          }
+          interval = (interval * 2).clamp(request.interval, 300);
+          final retryAfter = data['retry_after'];
+          if (retryAfter is int && retryAfter > interval) interval = retryAfter;
+          continue;
+        case 'access_denied':
+          throw const SyncException('Google authorization was declined.');
+        case 'expired_token':
+          throw const SyncException(
+            'The authorization code expired. Connect again.',
+          );
+        case null:
+          if (data['refresh_token'] is! String ||
+              !(data['scope'] as String? ?? '')
+                  .split(' ')
+                  .contains(GoogleTvConfig.scope)) {
+            throw const SyncException(
+              'Google did not grant private Drive access. Connect again.',
+            );
+          }
+          await _save(data, generation);
+          if (request.cancelled) {
+            await disconnect();
+            return false;
+          }
+          return true;
+        default:
+          throw const SyncException(
+            'Google authorization failed. Check the TV OAuth configuration.',
+          );
+      }
+    }
+    if (request.cancelled || generation != _generation) return false;
+    throw const SyncException('The authorization code expired. Connect again.');
+  }
+
+  Future<void> _save(Map<String, dynamic> data, int generation) {
+    final write = _tokenWrites.then((_) async {
+      if (generation != _generation) {
+        throw const SyncException('Google Drive disconnected.');
+      }
+      if (data['access_token'] is! String ||
+          (data['access_token'] as String).isEmpty ||
+          data['expires_in'] is! int ||
+          data['expires_in'] <= 0) {
+        throw const SyncException(
+          'Google returned invalid credentials. Reconnect.',
+          reconnect: true,
+        );
+      }
+      final next = <String, dynamic>{
+        'access_token': data['access_token'],
+        'refresh_token': data['refresh_token'] ?? _tokens?['refresh_token'],
+        'expires': now()
+            .add(Duration(seconds: data['expires_in'] as int))
+            .toIso8601String(),
+      };
+      await storage.write(key: tokenKey, value: jsonEncode(next));
+      if (generation == _generation) _tokens = next;
+    });
+    _tokenWrites = write.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return write;
+  }
+
+  Future<String> accessToken({bool force = false}) async {
+    final tokens = _tokens;
+    if (tokens == null) {
+      throw const SyncException(
+        'Reconnect Google Drive to continue.',
+        reconnect: true,
+      );
+    }
+    if (!force &&
+        DateTime.parse(
+          tokens['expires'],
+        ).isAfter(now().add(const Duration(minutes: 1)))) {
+      return tokens['access_token'] as String;
+    }
+    return _refreshing ??= _refresh().whenComplete(() => _refreshing = null);
+  }
+
+  Future<String> _refresh() async {
+    final generation = _generation;
+    final data = await _post('/token', {
+      'client_id': clientId,
+      'client_secret': clientSecret,
+      'refresh_token': _tokens!['refresh_token'] as String,
+      'grant_type': 'refresh_token',
+    });
+    if (generation != _generation) {
+      throw const SyncException('Google Drive disconnected.');
+    }
+    if (data['error'] == 'temporarily_unavailable') {
+      throw SyncException(
+        'Google is busy. Please retry later.',
+        retryable: true,
+        retryAfterSeconds: data['retry_after'] as int?,
+      );
+    }
+    if (data['error'] != null) {
+      throw const SyncException(
+        'Google access expired or was revoked. Reconnect to continue.',
+        reconnect: true,
+      );
+    }
+    await _save(data, generation);
+    if (generation != _generation) {
+      throw const SyncException('Google Drive disconnected.');
+    }
+    return _tokens!['access_token'] as String;
+  }
+
+  Future<void> disconnect({bool revoke = false}) async {
+    _generation++;
+    await _tokenWrites;
+    final token = _tokens?['refresh_token'];
+    if (revoke && token is String) {
+      final response = await client
+          .post(
+            Uri.https('oauth2.googleapis.com', '/revoke'),
+            body: {'token': token},
+          )
+          .timeout(const Duration(seconds: 25));
+      if (response.statusCode != 200) {
+        throw const SyncException(
+          'Google did not confirm revocation. Retry, or disconnect this device only.',
+        );
+      }
+    }
+    await storage.delete(key: tokenKey);
+    _tokens = null;
+  }
+}

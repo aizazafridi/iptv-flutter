@@ -477,14 +477,14 @@ class _PosterPreviewState extends State<_PosterPreview>
                   : a.widget.poster,
             ),
             const SizedBox(height: 7),
-            SizedBox(
-              height: 38,
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 38),
               child: Text(
                 item.name,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
-                  fontSize: 15,
+                  fontSize: 14,
                   height: 1.1,
                   fontWeight: FontWeight.w600,
                   color: Colors.white,

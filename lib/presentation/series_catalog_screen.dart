@@ -91,10 +91,13 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
 
   void focusTitle(ContentItem item) {
     selectedTitle = item.id;
-    if (BrowsingModeSettings.instance.lite) return;
+    if (grid || BrowsingModeSettings.instance.lite) return;
     featuredFocusTimer?.cancel();
     featuredFocusTimer = Timer(const Duration(milliseconds: 180), () {
-      if (mounted && selectedTitle == item.id && featured?.id != item.id) {
+      if (mounted &&
+          !grid &&
+          selectedTitle == item.id &&
+          featured?.id != item.id) {
         setState(() => featured = item);
       }
     });
@@ -176,9 +179,12 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
     super.dispose();
   }
 
-  Future<List<ContentItem>> allowed(List<ContentItem> rows) async {
+  Future<List<ContentItem>> allowed(
+    List<ContentItem> rows, {
+    bool saved = true,
+  }) async {
     final provider = widget.provider;
-    final visible = provider is LockedProvider
+    final visible = saved && provider is LockedProvider
         ? await provider.visibleSavedItems(rows, excludeConfiguredLocks: true)
         : await locks.visibleItems(rows, excludeConfiguredLocks: true);
     final seen = <String>{};
@@ -197,7 +203,10 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
   Future<List<ContentItem>> loadCategory(Category category) =>
       categoryData.putIfAbsent(category.id, () async {
         try {
-          return await allowed(await widget.provider.getItems(category));
+          return await allowed(
+            await widget.provider.getItems(category),
+            saved: false,
+          );
         } catch (_) {
           categoryData.remove(category.id);
           rethrow;
@@ -475,6 +484,7 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
         try {
           return await allowed(
             await RecentCatalogCache.loadAll(widget.provider, widget.type),
+            saved: false,
           );
         } catch (_) {
           categoryData.remove('__all__');
@@ -691,7 +701,7 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
     posterWidth = width;
     rowExtent = width * 1.3 + 108;
     heroExtent = (size.height * .42).clamp(250.0, 460.0);
-    final rows = _sections;
+    final rows = grid ? const <_Section>[] : _sections;
     return ColoredBox(
       color: _background,
       child: DefaultTextStyle(
@@ -721,7 +731,6 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
               ? Column(
                   children: [
                     header(),
-                    if (featured != null) featuredPanel(scale),
                     gridControls(),
                     Expanded(child: gridBody(width)),
                   ],
@@ -1135,9 +1144,12 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
       if (!snapshot.hasData) {
         return Center(child: Text('Loading $catalogLower catalog'));
       }
-      final rows = snapshot.data!
-          .where((item) => item.name.toLowerCase().contains(query))
-          .toList();
+      final source = snapshot.data!;
+      final rows = query.isEmpty
+          ? (sort == 'provider' ? source : List<ContentItem>.of(source))
+          : source
+                .where((item) => item.name.toLowerCase().contains(query))
+                .toList();
       switch (sort) {
         case 'az':
           rows.sort(
@@ -1166,9 +1178,9 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
       return LayoutBuilder(
         builder: (context, constraints) {
           final columns = constraints.maxWidth < 850 ? 6 : 7;
-          final selectedIndex = rows.indexWhere(
-            (item) => item.id == restoredGridTitle,
-          );
+          final selectedIndex = restoredGridTitle == null
+              ? -1
+              : rows.indexWhere((item) => item.id == restoredGridTitle);
           if (restoreGridSelection && selectedIndex >= 0) {
             restoreGridSelection = false;
             WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1555,14 +1567,15 @@ class SeriesPosterCard extends StatelessWidget {
                       ),
                     ),
                   const SizedBox(height: 7),
-                  SizedBox(
-                    height: 38,
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 38),
                     child: Text(
                       item.name,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontSize: 14,
+                        fontSize: 13,
+                        height: 1.2,
                         fontWeight: FontWeight.w500,
                       ),
                     ),

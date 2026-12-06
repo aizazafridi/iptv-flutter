@@ -11,6 +11,78 @@ class PersonWikipedia {
   PersonWikipedia({TmdbCastService? tmdb, this.fetch})
     : tmdb = tmdb ?? TmdbCastService.configured;
 
+  Future<Uri?> forCredit(MovieCredit credit) async {
+    final name = credit.name.trim();
+    final fallback = name.isEmpty
+        ? null
+        : Uri.https('en.wikipedia.org', '/wiki/Special:Search', {
+            'search': name,
+          });
+    Future<Uri?> resolve() async {
+      if (credit.personId != null && tmdb.enabled) {
+        try {
+          final exact = await lookup(credit.personId);
+          if (exact != null) return exact;
+        } on Exception {
+          // Provider names can still resolve independently of TMDB.
+        }
+      }
+      if (name.isEmpty) return null;
+      final director = credit.role.toLowerCase().contains('director');
+      final qualifiers = director
+          ? ['film director', 'director']
+          : ['actor', 'actress'];
+      final result = await (fetch ?? _fetch)(
+        Uri.https('en.wikipedia.org', '/w/api.php', {
+          'action': 'query',
+          'format': 'json',
+          'formatversion': '2',
+          'redirects': '1',
+          'prop': 'description|pageprops',
+          'ppprop': 'disambiguation',
+          'titles': [
+            name,
+            for (final qualifier in qualifiers) '$name ($qualifier)',
+          ].join('|'),
+        }),
+      );
+      final pages = result['query']?['pages'];
+      if (pages is! List) return fallback;
+      final matches = <String>{};
+      final occupation = director
+          ? RegExp(r'\bdirector\b', caseSensitive: false)
+          : RegExp(
+              r'\b(actor|actress|comedian|performer)\b',
+              caseSensitive: false,
+            );
+      for (final page in pages.whereType<Map>()) {
+        final title = page['title'];
+        if (title is! String ||
+            page.containsKey('missing') ||
+            page['pageprops']?['disambiguation'] != null)
+          continue;
+        if (occupation.hasMatch(page['description']?.toString() ?? '') ||
+            qualifiers.any((q) => title.toLowerCase().endsWith(' ($q)'))) {
+          matches.add(title);
+        }
+      }
+      if (matches.length != 1) return fallback;
+      return Uri.https(
+        'en.wikipedia.org',
+        '/wiki/${matches.single.replaceAll(' ', '_')}',
+      );
+    }
+
+    try {
+      return await resolve().timeout(
+        const Duration(seconds: 8),
+        onTimeout: () => fallback,
+      );
+    } on Exception {
+      return fallback;
+    }
+  }
+
   Future<Uri?> lookup(int? id) async {
     if (id == null || id <= 0) return null;
     final cached = _cache[id];

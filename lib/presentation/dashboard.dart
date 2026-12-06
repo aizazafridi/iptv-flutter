@@ -529,6 +529,7 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
               (parental.configured(Category(item.categoryId!, '', item.type)) ||
                   parental.hidden(Category(item.categoryId!, '', item.type)))),
     );
+    final allowedKeys = {for (final item in allowed) (item.type, item.id)};
     final seenSeries = <String>{};
     return entries
         .where(
@@ -536,9 +537,7 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
               entry.item.type != ContentType.series ||
               seenSeries.add(entry.item.id),
         )
-        .where(
-          (e) => allowed.any((i) => i.id == e.item.id && i.type == e.item.type),
-        )
+        .where((e) => allowedKeys.contains((e.item.type, e.item.id)))
         .take(12)
         .toList();
   }
@@ -734,7 +733,7 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
     bool selected = false,
   }) {
     final expanded = !collapsed;
-    return SizedBox(
+    final button = SizedBox(
       height: 48,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
@@ -809,6 +808,9 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
         ),
       ),
     );
+    return MediaQuery.orientationOf(context) == Orientation.landscape
+        ? Flexible(child: button)
+        : button;
   }
 
   Widget sectionHeading(String label, bool expanded) => expanded
@@ -825,6 +827,19 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
           ),
         )
       : const Divider(indent: 18, endIndent: 18, height: 8);
+
+  Widget navigationItems(List<Widget> items) {
+    const key = ValueKey('dashboard-navigation-list');
+    const padding = EdgeInsets.symmetric(vertical: 3);
+    if (MediaQuery.orientationOf(context) == Orientation.landscape) {
+      return Padding(
+        key: key,
+        padding: padding,
+        child: Column(children: items),
+      );
+    }
+    return ListView(key: key, padding: padding, children: items);
+  }
 
   Widget rail() {
     final expanded = !collapsed;
@@ -854,99 +869,95 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
             ),
             const Divider(height: 1, color: Colors.white10),
             Expanded(
-              child: ListView(
-                key: const ValueKey('dashboard-navigation-list'),
-                padding: const EdgeInsets.only(top: 3, bottom: 3),
-                children: [
-                  sectionHeading('Main', expanded),
+              child: navigationItems([
+                sectionHeading('Main', expanded),
+                nav(
+                  'Home',
+                  Icons.home_outlined,
+                  openHome,
+                  selected:
+                      !seriesActive &&
+                      !moviesActive &&
+                      !trailersActive &&
+                      !musicActive &&
+                      !radioActive,
+                ),
+                if (provider.supportedTypes.contains(ContentType.live)) ...[
                   nav(
-                    'Home',
-                    Icons.home_outlined,
-                    openHome,
-                    selected:
-                        !seriesActive &&
-                        !moviesActive &&
-                        !trailersActive &&
-                        !musicActive &&
-                        !radioActive,
-                  ),
-                  if (provider.supportedTypes.contains(ContentType.live)) ...[
-                    nav(
-                      'Live TV',
-                      Icons.tv_outlined,
-                      () => browse(ContentType.live),
-                    ),
-                  ],
-                  if (provider.supportedTypes.contains(ContentType.live))
-                    nav('TV Guide', Icons.view_list_outlined, guide),
-                  if (provider.supportedTypes.contains(ContentType.movies))
-                    nav(
-                      'Movies',
-                      Icons.movie_outlined,
-                      openMovies,
-                      selected: moviesActive,
-                    ),
-                  if (provider.supportedTypes.contains(ContentType.series))
-                    nav(
-                      'Series',
-                      Icons.video_library_outlined,
-                      openSeries,
-                      selected: seriesActive,
-                    ),
-                  sectionHeading('Discover', expanded),
-                  if (!parental.kidsProfile)
-                    nav(
-                      'Trailers',
-                      Icons.smart_display_outlined,
-                      openTrailers,
-                      selected: trailersActive,
-                    ),
-                  if (!parental.kidsProfile)
-                    nav(
-                      'Music Videos',
-                      Icons.music_video,
-                      () => setState(() {
-                        musicActive = true;
-                        radioActive = false;
-                        trailersActive = false;
-                        moviesActive = false;
-                        seriesActive = false;
-                        lastNav = 'Music Videos';
-                      }),
-                    ),
-                  if (!parental.kidsProfile)
-                    nav(
-                      'Radio',
-                      Icons.radio_outlined,
-                      openRadio,
-                      selected: radioActive,
-                    ),
-                  sectionHeading('Tools', expanded),
-                  if (!parental.hidden(
-                    CategoryLocks.recordingsCategory(ContentType.live),
-                  ))
-                    nav(
-                      'Recordings',
-                      Icons.fiber_manual_record_outlined,
-                      recordings,
-                    ),
-                  if (provider.supportedTypes.contains(ContentType.live))
-                    nav('Multiview', Icons.grid_view, () async {
-                      final channels = await live;
-                      if (mounted && channels.isNotEmpty) {
-                        await openItem(
-                          featured ?? channels.first,
-                          multiview: true,
-                        );
-                      }
-                    }),
-                  nav(
-                    'Phone companion',
-                    Icons.phonelink_outlined,
-                    phoneCompanion,
+                    'Live TV',
+                    Icons.tv_outlined,
+                    () => browse(ContentType.live),
                   ),
                 ],
-              ),
+                if (provider.supportedTypes.contains(ContentType.live))
+                  nav('TV Guide', Icons.view_list_outlined, guide),
+                if (provider.supportedTypes.contains(ContentType.movies))
+                  nav(
+                    'Movies',
+                    Icons.movie_outlined,
+                    openMovies,
+                    selected: moviesActive,
+                  ),
+                if (provider.supportedTypes.contains(ContentType.series))
+                  nav(
+                    'Series',
+                    Icons.video_library_outlined,
+                    openSeries,
+                    selected: seriesActive,
+                  ),
+                sectionHeading('Discover', expanded),
+                if (!parental.kidsProfile)
+                  nav(
+                    'Trailers',
+                    Icons.smart_display_outlined,
+                    openTrailers,
+                    selected: trailersActive,
+                  ),
+                if (!parental.kidsProfile)
+                  nav(
+                    'Music Videos',
+                    Icons.music_video,
+                    () => setState(() {
+                      musicActive = true;
+                      radioActive = false;
+                      trailersActive = false;
+                      moviesActive = false;
+                      seriesActive = false;
+                      lastNav = 'Music Videos';
+                    }),
+                  ),
+                if (!parental.kidsProfile)
+                  nav(
+                    'Radio',
+                    Icons.radio_outlined,
+                    openRadio,
+                    selected: radioActive,
+                  ),
+                sectionHeading('Tools', expanded),
+                if (!parental.hidden(
+                  CategoryLocks.recordingsCategory(ContentType.live),
+                ))
+                  nav(
+                    'Recordings',
+                    Icons.fiber_manual_record_outlined,
+                    recordings,
+                  ),
+                if (provider.supportedTypes.contains(ContentType.live))
+                  nav('Multiview', Icons.grid_view, () async {
+                    final channels = await live;
+                    if (mounted && channels.isNotEmpty) {
+                      await openItem(
+                        featured ?? channels.first,
+                        multiview: true,
+                      );
+                    }
+                  }),
+                nav(
+                  'Phone companion',
+                  Icons.phonelink_outlined,
+                  phoneCompanion,
+                ),
+              ]),
             ),
           ],
         ),

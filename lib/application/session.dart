@@ -1,4 +1,4 @@
-import '../data/locked_provider.dart';
+import 'browsing_mode.dart';
 import 'profile_artwork_warmup.dart';
 import 'my_list.dart';
 import 'category_locks.dart';
@@ -191,58 +191,10 @@ class Session extends ChangeNotifier {
       await WatchHistory.forProvider(candidate).entries();
       historyLoaded = true;
       _notify();
-      final types = [
-        ContentType.movies,
-        ContentType.series,
-      ].where(candidate.supportedTypes.contains).toList();
-      final connected = candidate;
-      final firstArtwork = <ContentItem>[];
-      var completed = 0;
-      loadingProgress = 0.3;
-      loadingMessage = 'Loading';
-      _notify();
-      await Future.wait(
-        types.map((type) async {
-          try {
-            final recent = await RecentCatalogCache.load(connected, type);
-            var watching = await WatchHistory.forProvider(
-              connected,
-            ).items(type);
-            var saved = await MyList.forProvider(connected).items(type);
-            if (connected is LockedProvider) {
-              watching = await connected.visibleSavedItems(
-                watching,
-                excludeConfiguredLocks: true,
-              );
-              saved = await connected.visibleSavedItems(
-                saved,
-                excludeConfiguredLocks: true,
-              );
-            }
-            final batch = <String, ContentItem>{};
-            for (final item in [...watching, ...saved, ...recent]) {
-              batch.putIfAbsent(item.id, () => item);
-              if (batch.length == 8) break;
-            }
-            firstArtwork.addAll(batch.values);
-          } catch (_) {
-            /* Browsing can retry an unavailable catalogue. */
-          }
-          completed++;
-          loadingProgress = types.isEmpty
-              ? 1
-              : 0.3 + 0.55 * completed / types.length;
-          loadingMessage = 'Loading';
-          _notify();
-        }),
-      );
+      if (!BrowsingModeSettings.instance.lite) {
+        await _preparePreviews(candidate);
+      }
       if (_disposed) return;
-      final trailerLocks = CategoryLocks.forProvider(connected);
-      await trailerLocks.load();
-      await Future.wait([
-        warmProfileArtwork(firstArtwork),
-        if (!trailerLocks.kidsProfile) warmTrailerArtwork(),
-      ]);
       contentPrepared = true;
       loadingProgress = 1;
       _notify();
@@ -255,6 +207,65 @@ class Session extends ChangeNotifier {
     }
     loading = false;
     _notify();
+  }
+
+  Future<void> _preparePreviews(IptvProvider connected) async {
+    const budget = Duration(seconds: 2);
+    final elapsed = Stopwatch()..start();
+    var active = true;
+    bool ready() => active && !_disposed && elapsed.elapsed < budget;
+    final locks = CategoryLocks.forProvider(connected);
+
+    Future<void> posters(ContentType type) async {
+      final watching = await WatchHistory.forProvider(connected).items(type);
+      if (!ready()) return;
+      final saved = await MyList.forProvider(connected).items(type);
+      if (!ready()) return;
+      // A cold recent list requires fetching and sorting the entire catalog.
+      final recent = await RecentCatalogCache.peek(connected, type);
+      if (!ready()) return;
+      final batch = <String, ContentItem>{};
+      for (final item in watching.followedBy(saved).followedBy(recent ?? [])) {
+        // Unknown categories can require a full catalog lookup to check locks.
+        if (item.categoryId == null &&
+            (locks.hasLocks(type) ||
+                locks.hasHidden(type) ||
+                locks.kidsProfile)) {
+          continue;
+        }
+        final allowed = await locks.visibleItems([
+          item,
+        ], excludeConfiguredLocks: true);
+        if (!ready()) return;
+        if (allowed.isNotEmpty) batch.putIfAbsent(item.id, () => item);
+        if (batch.length == 8) break;
+      }
+      if (ready()) {
+        await warmProfileArtwork(
+          batch.values,
+          budget: budget - elapsed.elapsed,
+        );
+      }
+    }
+
+    Future<void> prepare() async {
+      await locks.load();
+      if (!ready()) return;
+      await Future.wait([
+        for (final type in [ContentType.movies, ContentType.series])
+          if (connected.supportedTypes.contains(type)) posters(type),
+        if (!locks.kidsProfile)
+          warmTrailerArtwork(budget: budget - elapsed.elapsed),
+      ]);
+    }
+
+    try {
+      await prepare().timeout(budget);
+    } catch (_) {
+      // Preview failures must not prevent opening the selected profile.
+    } finally {
+      active = false;
+    }
   }
 
   /// Save edits under the same profile ID, preserving all account preferences.
