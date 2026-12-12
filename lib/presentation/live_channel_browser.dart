@@ -51,21 +51,19 @@ class _LiveChannelBrowserState extends State<LiveChannelBrowser> {
   final myListFocus = FocusNode(debugLabel: 'channel My List');
   final allModeFocus = FocusNode(debugLabel: 'channel All Channels');
   final searchFocus = FocusNode(debugLabel: 'channel search');
-  final categorySearchInput = FocusNode(debugLabel: 'category search input');
   final channelSearchInput = FocusNode(debugLabel: 'channel search input');
-  String lastProviderCategory = 'all', channelQuery = '';
+  String channelQuery = '';
   bool searchingChannels = false;
   final nodes = <String, FocusNode>{};
 
   final guides = <String, Future<List<EpgProgramme>>>{};
   List<Category> categories = [];
   List<ContentItem> rows = [];
-  late Future<void> request;
-  String selectedCategory = 'all', query = '';
+  String selectedCategory = 'all';
   String? focusedId, error;
   String? selectedHere;
   late String? playingId = widget.currentId;
-  bool choosingCategory = false, searching = false, busy = false;
+  bool choosingCategory = false, busy = false;
   LiveFavouriteGroups? get groups => widget.provider == null
       ? null
       : LiveFavouriteGroups.forProvider(widget.provider!);
@@ -79,7 +77,7 @@ class _LiveChannelBrowserState extends State<LiveChannelBrowser> {
     if (widget.provider != null) {
       MyList.forProvider(widget.provider!).addListener(favoritesChanged);
     }
-    request = initialize();
+    unawaited(initialize());
     clock = Timer.periodic(const Duration(seconds: 30), (_) {
       if (mounted) setState(() {});
     });
@@ -98,6 +96,10 @@ class _LiveChannelBrowserState extends State<LiveChannelBrowser> {
       /* Channels remain usable if categories are unavailable. */
     }
     if (!mounted) return;
+    if (revision != 0) {
+      setState(() {});
+      return;
+    }
     final retained = widget.selection?.categoryId;
     if (retained == 'favorites' && widget.provider != null) {
       selectedCategory = 'favorites';
@@ -115,7 +117,7 @@ class _LiveChannelBrowserState extends State<LiveChannelBrowser> {
       MyList.forProvider(widget.provider!).items(ContentType.live).then((
         items,
       ) {
-        if (mounted) {
+        if (mounted && selectedCategory == 'favorites') {
           setState(
             () => rows = items
                 .where(
@@ -136,29 +138,60 @@ class _LiveChannelBrowserState extends State<LiveChannelBrowser> {
     setState(() {});
   }
 
-  List<ContentItem> get visible =>
-      (selectedCategory == 'favorites'
-              ? groups!.channels(groups!.selectedGroup, rows)
-              : rows)
-          .where(
-            (item) => item.name.toLowerCase().contains(
-              channelQuery.trim().toLowerCase(),
-            ),
-          )
-          .toList();
-  List<Category> get tabs =>
-      [const Category('all', 'All', ContentType.live), ...categories]
-          .where(
-            (category) => category.name.toLowerCase().contains(
-              query.trim().toLowerCase(),
-            ),
-          )
-          .toList();
+  List<ContentItem> get visible {
+    final channels = selectedCategory == 'favorites'
+        ? groups!.channels(groups!.selectedGroup, rows)
+        : rows;
+    final term = channelQuery.trim().toLowerCase();
+    if (term.isEmpty) return channels;
+    return channels
+        .where((item) => item.name.toLowerCase().contains(term))
+        .toList();
+  }
 
-  Future<void> loadCategory(String id, {bool initial = false}) async {
+  Future<List<ContentItem>>? catalog;
+  Future<List<ContentItem>> allChannels() => catalog ??= fetchChannels();
+
+  Future<List<ContentItem>> fetchChannels() async {
+    try {
+      return await (widget.provider?.getAllItems(ContentType.live) ??
+          widget.load());
+    } catch (_) {
+      catalog = null;
+      rethrow;
+    }
+  }
+
+  Future<List<ContentItem>> catalogCategory(String id) async =>
+      (await allChannels()).where((item) => item.categoryId == id).toList();
+
+  Future<List<ContentItem>> categoryChannels(
+    IptvProvider provider,
+    Category category,
+  ) async {
+    // Counts and channel rows come from the same lineup. Some providers only
+    // supply category membership through their individual category endpoints.
+    if ((categoryCounts[category.id] ?? 0) > 0) {
+      return catalogCategory(category.id);
+    }
+    try {
+      return await provider.getItems(category);
+    } catch (_) {
+      final matches = await catalogCategory(category.id);
+      if (matches.isEmpty) rethrow;
+      return matches;
+    }
+  }
+
+  Future<void> loadCategory(
+    String id, {
+    bool initial = false,
+    bool forSearch = false,
+  }) async {
     final version = ++revision;
     setState(() {
       busy = true;
+      choosingCategory = false;
       error = null;
     });
     try {
@@ -179,8 +212,8 @@ class _LiveChannelBrowserState extends State<LiveChannelBrowser> {
         }
       }
       List<ContentItem> result;
-      if (provider == null) {
-        result = await widget.load();
+      if (provider == null || id == 'all') {
+        result = await allChannels();
       } else if (id == 'favorites') {
         await groups!.load();
         if (initial && widget.selection?.groupId != null) {
@@ -190,10 +223,9 @@ class _LiveChannelBrowserState extends State<LiveChannelBrowser> {
               : LiveFavouriteGroups.all;
         }
         result = await MyList.forProvider(provider).items(ContentType.live);
-      } else if (id == 'all') {
-        result = await widget.load();
       } else {
-        result = await provider.getItems(
+        result = await categoryChannels(
+          provider,
           categories.firstWhere((c) => c.id == id),
         );
       }
@@ -214,18 +246,18 @@ class _LiveChannelBrowserState extends State<LiveChannelBrowser> {
       setState(() {
         rows = result;
         selectedCategory = id;
-        if (id != 'favorites') lastProviderCategory = id;
-        channelQuery = '';
-        searchingChannels = false;
+        if (!forSearch) {
+          channelQuery = '';
+          searchingChannels = false;
+        }
         widget.selection?.categoryId = id;
         if (id == 'favorites') {
           widget.selection?.groupId = groups!.selectedGroup;
         }
         choosingCategory = false;
         busy = false;
-        query = '';
-        searching = false;
       });
+      if (forSearch) return;
       final index = visible.indexWhere(
         (c) =>
             c.id ==
@@ -244,17 +276,19 @@ class _LiveChannelBrowserState extends State<LiveChannelBrowser> {
     }
   }
 
+  int focusRevision = 0;
   // Fixed row heights allow restoring channels far beyond the lazy viewport.
   void focusChannel(int index) {
     final items = visible;
     if (items.isEmpty) return;
     index = index.clamp(0, items.length - 1);
     final id = items[index].id;
+    final focusVersion = ++focusRevision;
     focusedId = id;
     remembered.channelIds[selectionKey] = id;
     final target = index * rowHeight;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted || choosingCategory) return;
+      if (!mounted || choosingCategory || focusVersion != focusRevision) return;
       if (scroll.hasClients) {
         final position = scroll.position;
         if (target < position.pixels ||
@@ -264,7 +298,10 @@ class _LiveChannelBrowserState extends State<LiveChannelBrowser> {
       }
       WidgetsBinding.instance.scheduleFrame();
       await WidgetsBinding.instance.endOfFrame;
-      if (mounted && !choosingCategory && focusedId == id) {
+      if (mounted &&
+          !choosingCategory &&
+          focusVersion == focusRevision &&
+          focusedId == id) {
         nodes[id]?.requestFocus();
       }
     });
@@ -279,9 +316,7 @@ class _LiveChannelBrowserState extends State<LiveChannelBrowser> {
 
   Future<void> loadCounts() async {
     try {
-      final all =
-          await (widget.provider?.getAllItems(ContentType.live) ??
-              widget.load());
+      final all = await allChannels();
       if (!mounted) return;
       final locks = widget.provider == null
           ? null
@@ -508,7 +543,6 @@ class _LiveChannelBrowserState extends State<LiveChannelBrowser> {
       myListFocus,
       allModeFocus,
       searchFocus,
-      categorySearchInput,
       channelSearchInput,
       ...nodes.values,
     ]) {
@@ -547,18 +581,21 @@ class _LiveChannelBrowserState extends State<LiveChannelBrowser> {
     if (visible.isEmpty) selectorFocus.requestFocus();
   }
 
-  void openSearch({required bool channels}) {
-    setState(() {
-      searchingChannels = channels;
-      searching = !channels;
-      channelQuery = '';
-      query = '';
-
-      if (scroll.hasClients) scroll.jumpTo(0);
-    });
+  void openSearch() {
+    focusRevision++;
+    if (!searchingChannels) {
+      setState(() {
+        searchingChannels = true;
+        channelQuery = '';
+        if (scroll.hasClients) scroll.jumpTo(0);
+      });
+    }
+    if (selectedCategory != 'favorites' &&
+        (selectedCategory != 'all' || busy || rows.isEmpty || error != null)) {
+      unawaited(loadCategory('all', forSearch: true));
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      (channels ? channelSearchInput : categorySearchInput).requestFocus();
+      if (mounted && searchingChannels) channelSearchInput.requestFocus();
     });
   }
 
@@ -570,7 +607,7 @@ class _LiveChannelBrowserState extends State<LiveChannelBrowser> {
           visible.firstOrNull;
       if (item != null) await actions(item);
     } else if (value == 'search') {
-      openSearch(channels: true);
+      openSearch();
     } else if (value == 'manage') {
       await showLiveGroupManager(context, widget.provider!);
       if (mounted) focusGroups();
@@ -612,7 +649,7 @@ class _LiveChannelBrowserState extends State<LiveChannelBrowser> {
                     IconButton(
                       focusNode: searchFocus,
                       tooltip: 'Search channels',
-                      onPressed: () => openSearch(channels: true),
+                      onPressed: openSearch,
                       icon: const Icon(Icons.search, color: Colors.white70),
                     ),
                     if (widget.provider != null)
@@ -650,6 +687,7 @@ class _LiveChannelBrowserState extends State<LiveChannelBrowser> {
                   ActivationTextField(
                     key: const ValueKey('live-channel-search-input'),
                     autofocus: true,
+                    editOnDesktop: true,
                     focusNode: channelSearchInput,
                     onNavigateUp: searchFocus.requestFocus,
                     onNavigateDown: () => allModeFocus.requestFocus(),
@@ -661,22 +699,6 @@ class _LiveChannelBrowserState extends State<LiveChannelBrowser> {
                     onChanged: (value) => setState(() {
                       channelQuery = value;
                       if (scroll.hasClients) scroll.jumpTo(0);
-                    }),
-                  ),
-                if (searching)
-                  ActivationTextField(
-                    key: const ValueKey('live-category-search-input'),
-                    autofocus: true,
-                    focusNode: categorySearchInput,
-                    onNavigateUp: searchFocus.requestFocus,
-                    onNavigateDown: focusCategories,
-                    onSubmitted: (_) => focusCategories(),
-                    decoration: const InputDecoration(
-                      hintText: 'Search categories',
-                      isDense: true,
-                    ),
-                    onChanged: (value) => setState(() {
-                      query = value;
                     }),
                   ),
                 Padding(
@@ -698,8 +720,6 @@ class _LiveChannelBrowserState extends State<LiveChannelBrowser> {
                       if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
                         if (searchingChannels) {
                           channelSearchInput.requestFocus();
-                        } else if (searching) {
-                          categorySearchInput.requestFocus();
                         } else {
                           searchFocus.requestFocus();
                         }
@@ -723,9 +743,7 @@ class _LiveChannelBrowserState extends State<LiveChannelBrowser> {
                                   ? const Color(0xff30445d)
                                   : const Color(0xff252f3d),
                             ),
-                            onPressed: busy
-                                ? null
-                                : () => loadCategory(lastProviderCategory),
+                            onPressed: busy ? null : () => loadCategory('all'),
                             child: const Text(
                               'All Channels',
                               maxLines: 1,
@@ -989,6 +1007,8 @@ class _ChannelCategoryListState extends State<_ChannelCategoryList> {
         if (searching)
           ActivationTextField(
             key: const ValueKey('live-category-search-input'),
+            autofocus: true,
+            editOnDesktop: true,
             focusNode: input,
             decoration: const InputDecoration(
               hintText: 'Search categories',

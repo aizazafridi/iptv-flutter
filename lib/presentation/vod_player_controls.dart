@@ -1,6 +1,42 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+class _SeekArrowPainter extends CustomPainter {
+  final Color color;
+  const _SeekArrowPainter(this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 24, size.height / 24);
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.7
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawArc(
+      Rect.fromCircle(center: const Offset(12, 12), radius: 9),
+      0.24,
+      5.31,
+      false,
+      stroke,
+    );
+    canvas.drawPath(
+      Path()
+        ..moveTo(18.7, 1.4)
+        ..lineTo(18.7, 6)
+        ..lineTo(13.9, 6),
+      stroke,
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_SeekArrowPainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
 class VodPlayerControls extends StatelessWidget {
   final String title, metadata, positionLabel, durationLabel;
   final double position, duration;
@@ -74,6 +110,8 @@ class VodPlayerControls extends StatelessWidget {
     IconData icon,
     VoidCallback? callback, {
     bool primary = false,
+    bool mirrored = false,
+    int? interval,
     FocusNode? node,
   }) => _VodAction(
     key: ValueKey(primary ? 'vod-play-action' : 'vod-$label'),
@@ -81,6 +119,8 @@ class VodPlayerControls extends StatelessWidget {
     icon: icon,
     callback: callback,
     primary: primary,
+    mirrored: mirrored,
+    interval: interval,
     focusNode: node,
   );
   @override
@@ -218,66 +258,99 @@ class VodPlayerControls extends StatelessWidget {
                         width: constraints.maxWidth < controlsWidth
                             ? controlsWidth
                             : constraints.maxWidth,
-                        child: Row(
-                          children: [
-                            if (onPrevious != null)
-                              action(
-                                'Previous',
-                                Icons.skip_previous_rounded,
-                                onPrevious,
-                              ),
-                            action(
-                              'Rewind ${seekSeconds}s',
-                              seekSeconds == 10
-                                  ? Icons.replay_10_rounded
-                                  : seekSeconds == 30
-                                  ? Icons.replay_30_rounded
-                                  : Icons.replay_rounded,
-                              seekEnabled ? onRewind : null,
+                        child: FocusScope(
+                          onKeyEvent: (node, event) {
+                            if (event is! KeyDownEvent &&
+                                event is! KeyRepeatEvent) {
+                              return KeyEventResult.ignored;
+                            }
+                            final direction = switch (event.logicalKey) {
+                              LogicalKeyboardKey.arrowLeft => -1,
+                              LogicalKeyboardKey.arrowRight => 1,
+                              _ => 0,
+                            };
+                            if (direction == 0) return KeyEventResult.ignored;
+                            final candidates =
+                                node.traversalDescendants.toList()..sort(
+                                  (a, b) => a.rect.center.dx.compareTo(
+                                    b.rect.center.dx,
+                                  ),
+                                );
+                            final current = candidates.indexWhere(
+                              (candidate) => candidate.hasPrimaryFocus,
+                            );
+                            final target = current + direction;
+                            if (current >= 0 &&
+                                target >= 0 &&
+                                target < candidates.length) {
+                              candidates[target].requestFocus();
+                            }
+                            return KeyEventResult.handled;
+                          },
+                          child: FocusTraversalGroup(
+                            policy: WidgetOrderTraversalPolicy(),
+                            child: Row(
+                              children: [
+                                if (onPrevious != null)
+                                  action(
+                                    'Previous',
+                                    Icons.skip_previous_rounded,
+                                    onPrevious,
+                                  ),
+                                action(
+                                  'Rewind ${seekSeconds}s',
+                                  Icons.fast_forward_rounded,
+                                  seekEnabled ? onRewind : null,
+                                  mirrored: true,
+                                  interval: seekSeconds,
+                                ),
+                                action(
+                                  playing ? 'Pause' : 'Play',
+                                  playing
+                                      ? Icons.pause_rounded
+                                      : Icons.play_arrow_rounded,
+                                  playEnabled ? onPlay : null,
+                                  primary: true,
+                                  node: playFocus,
+                                ),
+                                action(
+                                  'Forward ${seekSeconds}s',
+                                  Icons.fast_forward_rounded,
+                                  seekEnabled ? onForward : null,
+                                  interval: seekSeconds,
+                                ),
+                                if (onNext != null)
+                                  action(
+                                    'Next',
+                                    Icons.skip_next_rounded,
+                                    onNext,
+                                  ),
+                                const Spacer(),
+                                if (onEpisodes != null)
+                                  action(
+                                    'Episodes',
+                                    Icons.playlist_play,
+                                    onEpisodes,
+                                  ),
+                                if (showSubtitles)
+                                  action(
+                                    'Subtitles',
+                                    Icons.subtitles_outlined,
+                                    onSubtitles,
+                                  ),
+                                if (onAudio != null)
+                                  action(
+                                    'Audio',
+                                    Icons.audiotrack_outlined,
+                                    onAudio,
+                                  ),
+                                if (showMore)
+                                  action('More', Icons.tune, onMore),
+                                if (onClose != null)
+                                  action('Back', Icons.close, onClose),
+                              ],
                             ),
-                            action(
-                              playing ? 'Pause' : 'Play',
-                              playing
-                                  ? Icons.pause_rounded
-                                  : Icons.play_arrow_rounded,
-                              playEnabled ? onPlay : null,
-                              primary: true,
-                              node: playFocus,
-                            ),
-                            action(
-                              'Forward ${seekSeconds}s',
-                              seekSeconds == 10
-                                  ? Icons.forward_10_rounded
-                                  : seekSeconds == 30
-                                  ? Icons.forward_30_rounded
-                                  : Icons.forward_rounded,
-                              seekEnabled ? onForward : null,
-                            ),
-                            if (onNext != null)
-                              action('Next', Icons.skip_next_rounded, onNext),
-                            const Spacer(),
-                            if (onEpisodes != null)
-                              action(
-                                'Episodes',
-                                Icons.playlist_play,
-                                onEpisodes,
-                              ),
-                            if (showSubtitles)
-                              action(
-                                'Subtitles',
-                                Icons.subtitles_outlined,
-                                onSubtitles,
-                              ),
-                            if (onAudio != null)
-                              action(
-                                'Audio',
-                                Icons.audiotrack_outlined,
-                                onAudio,
-                              ),
-                            if (showMore) action('More', Icons.tune, onMore),
-                            if (onClose != null)
-                              action('Back', Icons.close, onClose),
-                          ],
+                          ),
                         ),
                       ),
                     ),
@@ -295,6 +368,8 @@ class VodPlayerControls extends StatelessWidget {
 class _VodAction extends StatefulWidget {
   final String label;
   final IconData icon;
+  final bool mirrored;
+  final int? interval;
   final VoidCallback? callback;
   final bool primary;
   final FocusNode? focusNode;
@@ -302,6 +377,8 @@ class _VodAction extends StatefulWidget {
     super.key,
     required this.label,
     required this.icon,
+    this.mirrored = false,
+    this.interval,
     required this.callback,
     required this.primary,
     this.focusNode,
@@ -323,6 +400,11 @@ class _VodActionState extends State<_VodAction> {
   Widget build(BuildContext context) {
     final enabled = widget.callback != null;
     final focused = node.hasFocus;
+    final iconColor = !enabled
+        ? Colors.white30
+        : focused
+        ? const Color(0xff111820)
+        : Colors.white;
     return SizedBox(
       width: widget.primary ? 42 : 64,
       height: 62,
@@ -387,15 +469,40 @@ class _VodActionState extends State<_VodAction> {
                       width: 2,
                     ),
                   ),
-                  child: Icon(
-                    widget.icon,
-                    size: widget.primary ? 24 : 20,
-                    color: !enabled
-                        ? Colors.white30
-                        : focused
-                        ? const Color(0xff111820)
-                        : Colors.white,
-                  ),
+                  child: widget.interval == null
+                      ? Icon(
+                          widget.icon,
+                          size: widget.primary ? 24 : 20,
+                          color: iconColor,
+                        )
+                      : Center(
+                          child: SizedBox.square(
+                            dimension: 26,
+                            child: Stack(
+                              alignment: Alignment.center,
+                              fit: StackFit.expand,
+                              children: [
+                                Transform.flip(
+                                  flipX: widget.mirrored,
+                                  child: CustomPaint(
+                                    painter: _SeekArrowPainter(iconColor),
+                                  ),
+                                ),
+                                Center(
+                                  child: Text(
+                                    '${widget.interval}',
+                                    textScaler: TextScaler.noScaling,
+                                    style: TextStyle(
+                                      color: iconColor,
+                                      fontSize: 10,
+                                      height: 1,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                 ),
                 const SizedBox(height: 3),
                 AnimatedOpacity(

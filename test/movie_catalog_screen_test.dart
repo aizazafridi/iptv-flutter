@@ -393,7 +393,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('All Movies'), findsOneWidget);
         expect(find.text('Recently Added'), findsOneWidget);
-        expect(provider.allCalls, 0);
+        expect(provider.allCalls, 1);
         key.currentState!.focusEntry();
         await tester.pumpAndSettle();
         await tester.sendKeyEvent(LogicalKeyboardKey.enter);

@@ -249,7 +249,7 @@ void main() {
         final provider = CatalogProvider();
         var rail = 0;
         await mount(tester, provider, navigation: () => rail++);
-        expect(provider.allCalls, 0);
+        expect(provider.allCalls, 1);
         expect(provider.requested, isNot(contains('19')));
         expect(
           FocusManager.instance.primaryFocus!.debugLabel,
@@ -260,7 +260,7 @@ void main() {
         for (var i = 0; i < 7; i++) {
           await press(tester, LogicalKeyboardKey.arrowRight);
         }
-        expect(focused(tester).item.id, '0-7');
+        expect(focused(tester).item.id, '1-3');
         await press(tester, LogicalKeyboardKey.arrowDown);
         expect(focused(tester).item.id, '0-8');
         await press(tester, LogicalKeyboardKey.arrowUp);
@@ -272,13 +272,13 @@ void main() {
         expect(find.byType(DetailsScreen), findsOneWidget);
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
-        expect(focused(tester).item.id, '0-7');
+        expect(focused(tester).item.id, '1-3');
         for (var i = 0; i < 7; i++) {
           await press(tester, LogicalKeyboardKey.arrowLeft);
         }
         await press(tester, LogicalKeyboardKey.arrowLeft);
         expect(rail, 1);
-        expect(provider.allCalls, 0);
+        expect(provider.allCalls, 1);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox());
       },
@@ -310,7 +310,7 @@ void main() {
         FocusManager.instance.primaryFocus!.debugLabel,
         'series featured details',
       );
-      expect(provider.allCalls, 0);
+      expect(provider.allCalls, 1);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },
@@ -379,7 +379,7 @@ void main() {
     },
   );
   testWidgets(
-    'All Series loads only after selection, filters, sorts and searches',
+    'All Series reuses the recent catalog, filters, sorts and searches',
     (tester) async {
       final provider = CatalogProvider();
       final key = await mount(tester, provider);

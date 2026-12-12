@@ -37,7 +37,7 @@ class _CatalogPosterArtworkState extends State<CatalogPosterArtwork> {
       '${identityHashCode(widget.service ?? TmdbArtworkService.configured)}:${identityHashCode(widget.provider)}:${widget.item.type.name}:${widget.item.id}:${widget.item.name}:${widget.item.artwork}';
   Future<Uri?>? fallback;
   ArtworkRetryScope retries = ArtworkRetryScope();
-  bool eligible = false, providerFailed = false;
+  bool eligible = false;
   @override
   void dispose() {
     retries.dispose();
@@ -60,15 +60,6 @@ class _CatalogPosterArtworkState extends State<CatalogPosterArtwork> {
       usable: (value) => value != null,
       active: () => mounted && eligible && artworkKey == key,
     );
-  }
-
-  void providerFailure() {
-    final key = artworkKey;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && key == artworkKey && !providerFailed) {
-        setState(() => providerFailed = true);
-      }
-    });
   }
 
   Future<Uri?> resolveFallback() =>
@@ -128,7 +119,6 @@ class _CatalogPosterArtworkState extends State<CatalogPosterArtwork> {
       retries.dispose();
       retries = ArtworkRetryScope();
       fallback = null;
-      providerFailed = false;
     }
   }
 
@@ -162,7 +152,7 @@ class _CatalogPosterArtworkState extends State<CatalogPosterArtwork> {
           image.host.isEmpty) {
         return tmdb();
       }
-      if (providerFailed || resolvedFallbacks.containsKey(artworkKey)) {
+      if (resolvedFallbacks.containsKey(artworkKey)) {
         return tmdb();
       }
       return SharedArtworkImage(
@@ -172,10 +162,8 @@ class _CatalogPosterArtworkState extends State<CatalogPosterArtwork> {
         width: double.infinity,
         height: double.infinity,
         placeholder: (_, _) => placeholder(),
-        errorWidget: (_, _, _) {
-          providerFailure();
-          return tmdb();
-        },
+        // Keep the provider image mounted so its scheduled retries can run.
+        errorWidget: (_, _, _) => tmdb(),
       );
     },
   );

@@ -95,6 +95,7 @@ class LiveTvControls extends StatefulWidget {
   final bool captionsEnabled;
   final FocusNode? captionFocus;
   final Widget? health;
+  final VoidCallback onDiagnostics;
   final bool playing, recording;
   final FocusNode primaryFocus;
   const LiveTvControls({
@@ -119,6 +120,7 @@ class LiveTvControls extends StatefulWidget {
     this.captionsEnabled = false,
     this.captionFocus,
     this.health,
+    required this.onDiagnostics,
     required this.playing,
     required this.recording,
     required this.primaryFocus,
@@ -258,7 +260,9 @@ class _LiveTvControlsState extends State<LiveTvControls> {
 
   Future<void> search() async {
     widget.onOverlayOpened();
-    final channels = widget.loadChannels!();
+    final channels =
+        widget.provider?.getAllItems(ContentType.live) ??
+        widget.loadChannels!();
     var query = '';
     if (!mounted) return;
     await showDialog<void>(
@@ -272,6 +276,8 @@ class _LiveTvControlsState extends State<LiveTvControls> {
             child: Column(
               children: [
                 ActivationTextField(
+                  autofocus: true,
+                  editOnDesktop: true,
                   decoration: const InputDecoration(
                     hintText: 'Search channels',
                   ),
@@ -500,6 +506,11 @@ class _LiveTvControlsState extends State<LiveTvControls> {
                     widget.provider != null && widget.channel != null
                         ? toggleFavorite
                         : null,
+                  ),
+                  action(
+                    'Diagnostics',
+                    const Icon(Icons.info_outline),
+                    widget.onDiagnostics,
                   ),
                 ];
                 final minimumWidth = controls.length * 76.0;

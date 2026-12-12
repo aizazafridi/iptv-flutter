@@ -1,16 +1,16 @@
 import '../data/artwork_repository.dart';
 import 'shared_artwork_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../domain/models.dart';
 
-const nextEpisodeCountdownDuration = Duration(seconds: 20);
+const nextEpisodeCountdownDuration = Duration(seconds: 30);
 
 /// An overlay on the existing video surface; never owns playback.
 class NextEpisodeCountdown extends StatefulWidget {
   final Episode episode;
   final VoidCallback onPlay, onCancel;
-  final VoidCallback? onEpisodes;
-  final String? seriesTitle;
+
   final Uri? artwork;
   final bool countdown, paused;
   final FocusNode? playFocus;
@@ -19,8 +19,7 @@ class NextEpisodeCountdown extends StatefulWidget {
     required this.episode,
     required this.onPlay,
     required this.onCancel,
-    this.onEpisodes,
-    this.seriesTitle,
+
     this.artwork,
     this.countdown = true,
     this.paused = false,
@@ -71,192 +70,135 @@ class _NextEpisodeCountdownState extends State<NextEpisodeCountdown>
   @override
   void dispose() {
     timer.dispose();
+    defaultPlayFocus.dispose();
+    cancelFocus.dispose();
     super.dispose();
   }
+
+  final defaultPlayFocus = FocusNode(debugLabel: 'next episode');
+  final cancelFocus = FocusNode(debugLabel: 'cancel next episode');
 
   @override
   Widget build(BuildContext context) {
     final image = widget.episode.artwork ?? widget.artwork;
-    return Container(
-      width: 340,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xf51b212b),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white24),
+    const placeholder = ColoredBox(
+      color: Color(0xff293443),
+      child: Icon(Icons.live_tv, color: Colors.white54),
+    );
+    final buttonStyle = ButtonStyle(
+      backgroundColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.focused)
+            ? Colors.white
+            : const Color(0xff383838),
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Text(
-                'Up Next',
-                style: TextStyle(
-                  color: Color(0xff90caf9),
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: AspectRatio(
-              aspectRatio: 16 / 9,
-              child: image == null
-                  ? const ColoredBox(
-                      color: Color(0xff293443),
-                      child: Icon(Icons.live_tv, color: Colors.white54),
-                    )
-                  : SharedArtworkImage(
-                      kind: ArtworkKind.episode,
-                      imageUrl: image.toString(),
-                      fit: BoxFit.cover,
-                      errorWidget: (_, _, _) => const ColoredBox(
-                        color: Color(0xff293443),
-                        child: Icon(Icons.live_tv, color: Colors.white54),
+      foregroundColor: WidgetStateProperty.resolveWith(
+        (states) =>
+            states.contains(WidgetState.focused) ? Colors.black : Colors.white,
+      ),
+    );
+
+    return Focus(
+      canRequestFocus: false,
+      onKeyEvent: (_, event) {
+        if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+          return KeyEventResult.ignored;
+        }
+        switch (event.logicalKey) {
+          case LogicalKeyboardKey.arrowUp:
+            (widget.playFocus ?? defaultPlayFocus).requestFocus();
+          case LogicalKeyboardKey.arrowDown:
+            cancelFocus.requestFocus();
+          case LogicalKeyboardKey.arrowLeft:
+          case LogicalKeyboardKey.arrowRight:
+            break;
+          default:
+            return KeyEventResult.ignored;
+        }
+        return KeyEventResult.handled;
+      },
+      child: Container(
+        width: 280,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: const Color(0xf51b212b),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: AspectRatio(
+                aspectRatio: 2.4,
+                child: image == null
+                    ? placeholder
+                    : SharedArtworkImage(
+                        kind: ArtworkKind.episode,
+                        imageUrl: image.toString(),
+                        fit: BoxFit.cover,
+                        errorWidget: (_, _, _) => placeholder,
                       ),
-                    ),
+              ),
             ),
-          ),
-          const SizedBox(height: 10),
-          if (widget.seriesTitle != null)
+            const SizedBox(height: 8),
             Text(
-              widget.seriesTitle!,
-              maxLines: 1,
+              'Season ${widget.episode.season} · Episode ${widget.episode.number}',
+              style: const TextStyle(color: Colors.white70, fontSize: 12),
+            ),
+            Text(
+              widget.episode.title,
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 color: Colors.white,
-                fontSize: 17,
                 fontWeight: FontWeight.w600,
               ),
             ),
-          Text(
-            'S${widget.episode.season} E${widget.episode.number} \u00b7 ${widget.episode.title}',
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Colors.white70, fontSize: 13),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: AnimatedBuilder(
-                  animation: timer,
-                  builder: (context, _) {
-                    final fill = widget.countdown ? timer.value : 1.0;
-                    final label = widget.countdown
-                        ? 'Play Next (${(nextEpisodeCountdownDuration.inSeconds * (1 - timer.value)).ceil()}s)'
-                        : 'Play Next';
-                    return ClipRRect(
-                      borderRadius: BorderRadius.circular(24),
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          Positioned.fill(
-                            child: ColoredBox(color: Colors.black),
-                          ),
-                          Positioned.fill(
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: FractionallySizedBox(
-                                key: const ValueKey('up-next-button-fill'),
-                                widthFactor: fill,
-                                heightFactor: 1,
-                                child: const ColoredBox(color: Colors.white),
-                              ),
-                            ),
-                          ),
-                          SizedBox(
-                            width: double.infinity,
-                            child: TextButton(
-                              focusNode: widget.playFocus,
-                              style: ButtonStyle(
-                                padding: const WidgetStatePropertyAll(
-                                  EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 10,
-                                  ),
-                                ),
-                                overlayColor: const WidgetStatePropertyAll(
-                                  Colors.transparent,
-                                ),
-                                side: WidgetStateProperty.resolveWith(
-                                  (states) => BorderSide(
-                                    color: states.contains(WidgetState.focused)
-                                        ? const Color(0xff64b5f6)
-                                        : Colors.transparent,
-                                    width: 2,
-                                  ),
-                                ),
-                              ),
-                              onPressed: play,
-                              child: ShaderMask(
-                                blendMode: BlendMode.srcIn,
-                                shaderCallback: (bounds) => LinearGradient(
-                                  colors: const [
-                                    Colors.black,
-                                    Colors.black,
-                                    Colors.white,
-                                    Colors.white,
-                                  ],
-                                  stops: [0, fill, fill, 1],
-                                ).createShader(bounds),
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const Icon(
-                                        Icons.play_arrow,
-                                        size: 20,
-                                        color: Colors.white,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        label,
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 13,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-              ),
-              TextButton(
-                onPressed: () {
-                  activated = true;
-                  timer.stop();
-                  widget.onCancel();
-                },
-                child: const Text(
-                  'Cancel',
-                  style: TextStyle(color: Colors.white),
-                ),
-              ),
-            ],
-          ),
-          if (widget.onEpisodes != null)
+            const SizedBox(height: 8),
             TextButton(
-              onPressed: widget.onEpisodes,
-              child: const Text(
-                'Back to Episodes',
-                style: TextStyle(color: Colors.white),
+              focusNode: widget.playFocus ?? defaultPlayFocus,
+              style: buttonStyle,
+              onPressed: play,
+              child: AnimatedBuilder(
+                animation: timer,
+                builder: (context, _) {
+                  final seconds =
+                      (nextEpisodeCountdownDuration.inSeconds *
+                              (1 - timer.value))
+                          .ceil();
+                  return Text(
+                    widget.countdown
+                        ? 'Next Episode (${seconds}s)'
+                        : 'Next Episode',
+                  );
+                },
               ),
             ),
-        ],
+            if (widget.countdown)
+              AnimatedBuilder(
+                animation: timer,
+                builder: (context, _) => LinearProgressIndicator(
+                  key: const ValueKey('up-next-panel-progress'),
+                  value: timer.value,
+                  minHeight: 3,
+                  color: Colors.white,
+                  backgroundColor: Colors.white24,
+                ),
+              ),
+            const SizedBox(height: 6),
+            TextButton(
+              focusNode: cancelFocus,
+              style: buttonStyle,
+              onPressed: () {
+                activated = true;
+                timer.stop();
+                widget.onCancel();
+              },
+              child: const Text('Cancel'),
+            ),
+          ],
+        ),
       ),
     );
   }

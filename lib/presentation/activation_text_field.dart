@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -7,7 +8,7 @@ class ActivationTextField extends StatefulWidget {
   final InputDecoration? decoration;
   final ValueChanged<String>? onChanged, onSubmitted;
   final ValueChanged<bool>? onEditingChanged;
-  final bool autofocus, enabled;
+  final bool autofocus, enabled, editOnDesktop;
   final FocusNode? focusNode;
   final VoidCallback? onNavigateUp, onNavigateDown;
   const ActivationTextField({
@@ -21,6 +22,7 @@ class ActivationTextField extends StatefulWidget {
     this.onSubmitted,
     this.onEditingChanged,
     this.autofocus = false,
+    this.editOnDesktop = false,
     this.enabled = true,
   });
   @override
@@ -59,15 +61,10 @@ class ActivationTextFieldState extends State<ActivationTextField> {
   }
 
   void beginEditing() {
-    if (!widget.enabled) return;
+    if (!widget.enabled || editing) return;
     setState(() => editing = true);
     widget.onEditingChanged?.call(true);
     focus.requestFocus();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && focus.hasFocus) {
-        SystemChannels.textInput.invokeMethod<void>('TextInput.show');
-      }
-    });
   }
 
   void finish({bool submitted = false}) {
@@ -81,6 +78,8 @@ class ActivationTextFieldState extends State<ActivationTextField> {
   @override
   void initState() {
     super.initState();
+    editing =
+        widget.editOnDesktop && defaultTargetPlatform == TargetPlatform.windows;
     configureFocus();
     focus.addListener(focusChanged);
   }

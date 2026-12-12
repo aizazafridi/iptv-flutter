@@ -481,6 +481,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool episodeCompleted = false;
   final upNextFocus = FocusNode();
   final upNextScope = FocusScopeNode();
+  bool get showingUpNext =>
+      upNextVisible && !vodDrawerOpen && dragPosition == null;
   Duration get upNextDuration {
     if (duration > Duration.zero) return duration;
     // Some providers deliver the episode runtime before the engine knows it.
@@ -524,10 +526,22 @@ class _PlayerScreenState extends State<PlayerScreen>
             (length > Duration.zero &&
                 position >= length - nextEpisodeCountdownDuration));
     if (visible != upNextVisible || countdown != showAutoNext) {
+      final appearing = visible && !upNextVisible;
       setState(() {
         upNextVisible = visible;
         showAutoNext = countdown;
       });
+      if (appearing) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted &&
+              upNextVisible &&
+              !vodDrawerOpen &&
+              dragPosition == null &&
+              ModalRoute.of(context)?.isCurrent == true) {
+            upNextFocus.requestFocus();
+          }
+        });
+      }
     }
   }
 
@@ -589,6 +603,9 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool userPausedPlayback = false;
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed && !source.isLive) {
+      unawaited(saveProgress());
+    }
     final ended =
         !source.isLive && duration > Duration.zero && position >= duration;
     liveRecovery?.setPaused(
@@ -1074,6 +1091,8 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   final subscriptions = <StreamSubscription<dynamic>>[];
   Duration position = Duration.zero, duration = Duration.zero;
+  Duration lastResumePosition = Duration.zero,
+      lastResumeDuration = Duration.zero;
   bool playing = false, fullscreen = false, starting = true;
   double? dragPosition;
   bool controlsVisible = true;
@@ -1605,19 +1624,10 @@ class _PlayerScreenState extends State<PlayerScreen>
         (engine as CompletionPlaybackEngine).completed.listen((completed) {
           if (source.isLive && completed) liveRecovery?.failed();
           if (!source.isLive && completed) liveRecovery?.setPaused(true);
-          if (!mounted ||
-              source.isLive ||
-              nextEpisode == null ||
-              advancingEpisode) {
-            return;
-          }
-          setState(() {
-            episodeCompleted = completed;
-          });
-          refreshUpNext();
-          if (completed && !autoNextCancelled) {
-            setState(() => controlsVisible = true);
-          }
+          if (!mounted || source.isLive || advancingEpisode) return;
+          episodeCompleted = completed;
+          if (completed) unawaited(saveProgress());
+          if (nextEpisode != null) refreshUpNext();
         }),
       );
     }
@@ -1663,12 +1673,15 @@ class _PlayerScreenState extends State<PlayerScreen>
             }
           }
           position = value;
+          if (value > Duration.zero) {
+            lastResumePosition = value;
+            if (duration > Duration.zero) lastResumeDuration = duration;
+          }
           refreshUpNext();
           if (!savedInitialProgress &&
               !source.isLive &&
               widget.history != null &&
-              duration > Duration.zero &&
-              position.inSeconds >= 1 &&
+              position > Duration.zero &&
               (resumeAt == Duration.zero || resumed)) {
             savedInitialProgress = true;
             unawaited(saveProgress());
@@ -1699,6 +1712,16 @@ class _PlayerScreenState extends State<PlayerScreen>
       engine.duration.listen((value) {
         if (mounted) {
           setState(() => duration = value);
+          if (value > Duration.zero && position > Duration.zero) {
+            lastResumePosition = position;
+            lastResumeDuration = value;
+            if (!savedInitialProgress &&
+                position > Duration.zero &&
+                (resumeAt == Duration.zero || resumed)) {
+              savedInitialProgress = true;
+              unawaited(saveProgress());
+            }
+          }
           refreshUpNext();
         }
         unawaited(verifyResume());
@@ -1706,6 +1729,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     );
     subscriptions.add(
       engine.playing.listen((value) {
+        if (!value && playing && !source.isLive) unawaited(saveProgress());
         if (value) {
           userPausedPlayback = false;
           rememberLiveChannel();
@@ -1877,16 +1901,17 @@ class _PlayerScreenState extends State<PlayerScreen>
         skipFinalProgressSave ||
         source.isLive ||
         widget.history == null ||
-        widget.item == null ||
-        duration <= Duration.zero) {
+        widget.item == null) {
       return;
     }
+    final length = duration > Duration.zero ? duration : lastResumeDuration;
+    final stoppedAt = position > Duration.zero ? position : lastResumePosition;
     await widget.history!.save(
       WatchEntry(
         widget.item!,
         currentEpisode,
-        position,
-        duration,
+        episodeCompleted && length > Duration.zero ? length : stoppedAt,
+        length,
         DateTime.now().toUtc(),
       ),
     );
@@ -1947,6 +1972,8 @@ class _PlayerScreenState extends State<PlayerScreen>
         changedResume = saved?.position ?? Duration.zero;
         position = Duration.zero;
         duration = Duration.zero;
+        lastResumePosition = Duration.zero;
+        lastResumeDuration = Duration.zero;
         resumed = false;
         resumeReady = false;
         resumeAttempts = 0;
@@ -2262,7 +2289,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   @override
   Widget build(BuildContext context) {
     if (engine is SubtitleOverlayAvoidanceEngine) {
-      final inset = controlsVisible && !vodDrawerOpen
+      final inset = controlsVisible && !vodDrawerOpen && !showingUpNext
           ? source.isLive
                 ? liveCaptions.enabled
                       ? (MediaQuery.sizeOf(context).height * .32).clamp(
@@ -2323,7 +2350,8 @@ class _PlayerScreenState extends State<PlayerScreen>
         descendantsAreTraversable: !channelPickerOpen,
         child: Scaffold(
           backgroundColor: const Color(0xff090b13),
-          appBar: fullscreen || !controlsVisible || guideVisible
+          appBar:
+              fullscreen || !controlsVisible || guideVisible || showingUpNext
               ? null
               : AppBar(
                   leading: BackButton(
@@ -2440,6 +2468,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                         ),
                       if (!source.isLive &&
                           controlsVisible &&
+                          !showingUpNext &&
                           !guideVisible &&
                           !vodDrawerOpen &&
                           error == null)
@@ -2490,7 +2519,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                       ),
                     ),
                   ),
-                if (!source.isLive)
+                if (!source.isLive && !showingUpNext)
                   Positioned(
                     left: 0,
                     right: 0,
@@ -2517,7 +2546,8 @@ class _PlayerScreenState extends State<PlayerScreen>
                             : Duration(milliseconds: dragPosition!.toInt()),
                       ),
                       durationLabel: time(duration),
-                      visible: controlsVisible && !vodDrawerOpen,
+                      visible:
+                          controlsVisible && !vodDrawerOpen && !showingUpNext,
                       playing: playing,
                       seekEnabled:
                           !recordingLocksPlayback && duration > Duration.zero,
@@ -3188,6 +3218,15 @@ class _PlayerScreenState extends State<PlayerScreen>
                                                   ),
                                                 ),
                                               ),
+                                            if (source.isLive)
+                                              IconButton(
+                                                tooltip: 'Diagnostics',
+                                                icon: const Icon(
+                                                  Icons.info_outline,
+                                                ),
+                                                onPressed:
+                                                    showPlaybackDiagnostics,
+                                              ),
                                           ],
                                         ),
                                       ),
@@ -3271,30 +3310,24 @@ class _PlayerScreenState extends State<PlayerScreen>
                       ],
                     ),
                   ),
-                if (!source.isLive &&
-                    (upNextVisible || showAutoNext) &&
-                    nextEpisode != null)
+                if (!source.isLive && upNextVisible && nextEpisode != null)
                   Positioned(
                     right: 24,
-                    bottom: controlsVisible
-                        ? VodPlayerControls.overlayHeightFor(
-                                MediaQuery.sizeOf(context).height,
-                              ) +
-                              12
-                        : 24,
+                    bottom: 24,
                     child: Offstage(
                       offstage: vodDrawerOpen || dragPosition != null,
                       child: FocusScope(
+                        descendantsAreFocusable: showingUpNext,
                         node: upNextScope,
                         child: NextEpisodeCountdown(
                           key: ValueKey(nextEpisode!.id),
                           episode: nextEpisode!,
-                          seriesTitle: widget.item?.name,
                           artwork: widget.seriesArtwork ?? widget.item?.artwork,
                           playFocus: upNextFocus,
                           countdown: showAutoNext,
                           paused:
                               vodDrawerOpen ||
+                              buffering ||
                               dragPosition != null ||
                               advancingEpisode ||
                               (!playing && !episodeCompleted),
@@ -3302,9 +3335,6 @@ class _PlayerScreenState extends State<PlayerScreen>
                             unawaited(playNextEpisode());
                           },
                           onCancel: cancelAutoNext,
-                          onEpisodes: episodeCompleted && !showAutoNext
-                              ? chooseEpisode
-                              : null,
                         ),
                       ),
                     ),
@@ -3367,6 +3397,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                           captionsEnabled: liveCaptions.enabled,
                           captionFocus: liveCaptionFocus,
                           onGuide: showEpg,
+                          onDiagnostics: showPlaybackDiagnostics,
                           onActivity: revealControls,
                           onOverlayOpened: () => controlsTimer?.cancel(),
                           onAspect: engine is VideoDisplayEngine

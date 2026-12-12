@@ -5,11 +5,10 @@ import '../domain/iptv_provider.dart';
 import 'category_locks.dart';
 import 'recent_catalog_cache.dart';
 
-String normalizeSearch(String value) => value
-    .toLowerCase()
-    .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ')
-    .trim()
-    .replaceAll(RegExp(r'\s+'), ' ');
+final _searchSeparators = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
+
+String normalizeSearch(String value) =>
+    value.toLowerCase().replaceAll(_searchSeparators, ' ').trim();
 
 class SearchIndex {
   final List<({ContentItem item, String title})> entries;
@@ -96,24 +95,37 @@ class UniversalSearchController extends ChangeNotifier {
   bool searching = false, _disposed = false;
   Timer? debounce;
   int generation = 0, _queryVersion = 0;
+  bool _coldCatalogsDeferred = false;
   UniversalSearchController(this.provider) {
     RecentCatalogCache.revision(provider).addListener(reload);
     locks.addListener(reload);
   }
   bool get pending => searching || loading.isNotEmpty;
-  void reload() {
+  void reload({bool cachedOnly = false}) {
     final version = ++generation;
+    _coldCatalogsDeferred = cachedOnly;
     ++_queryVersion;
     indexes.clear();
     allowed.clear();
     results.clear();
     errors.clear();
     loading.clear();
-    for (final type in order.where(provider.supportedTypes.contains)) {
-      loading.add(type);
-      unawaited(_load(type, version));
-    }
+    loading.addAll(
+      order.where(
+        (type) =>
+            provider.supportedTypes.contains(type) &&
+            (!cachedOnly || RecentCatalogCache.peekAll(provider, type) != null),
+      ),
+    );
     if (!_disposed) notifyListeners();
+    unawaited(_loadCatalogs(loading.toList(), version));
+  }
+
+  Future<void> _loadCatalogs(List<ContentType> types, int version) async {
+    for (final type in types) {
+      if (_disposed || version != generation) return;
+      await _load(type, version);
+    }
   }
 
   Future<void> _load(ContentType type, int version) async {
@@ -150,6 +162,10 @@ class UniversalSearchController extends ChangeNotifier {
     void apply() {
       if (_disposed) return;
       query = value.trim().replaceAll(RegExp(r'\s+'), ' ');
+      if (query.isNotEmpty && _coldCatalogsDeferred) {
+        reload();
+        if (loading.isNotEmpty) return;
+      }
       unawaited(_run());
     }
 

@@ -88,7 +88,7 @@ void main() {
     provider.dispose();
   });
   testWidgets(
-    'horizontal countdown runs for twenty seconds and plays exactly once',
+    'horizontal countdown runs for thirty seconds and plays exactly once',
     (tester) async {
       var plays = 0;
       await tester.pumpWidget(
@@ -103,18 +103,18 @@ void main() {
         ),
       );
       await tester.pump();
-      await tester.pump(const Duration(seconds: 10));
+      await tester.pump(const Duration(seconds: 15));
       expect(plays, 0);
       expect(
         tester
-            .widget<FractionallySizedBox>(
-              find.byKey(const ValueKey('up-next-button-fill')),
+            .widget<LinearProgressIndicator>(
+              find.byKey(const ValueKey('up-next-panel-progress')),
             )
-            .widthFactor,
+            .value,
         closeTo(0.5, 0.01),
       );
-      expect(find.text('Play Next (10s)'), findsOneWidget);
-      await tester.pump(const Duration(seconds: 10));
+      expect(find.text('Next Episode (15s)'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 15));
       await tester.pump(const Duration(milliseconds: 1));
       expect(plays, 1);
       await tester.pump(const Duration(seconds: 5));
@@ -187,7 +187,7 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(find.byType(NextEpisodeCountdown), findsOneWidget);
-      await tester.pump(const Duration(seconds: 19));
+      await tester.pump(const Duration(seconds: 29));
       expect(requested, isNull);
       await tester.pump(const Duration(seconds: 1));
       await tester.pump(const Duration(milliseconds: 1));

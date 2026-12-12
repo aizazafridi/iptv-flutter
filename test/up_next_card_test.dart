@@ -59,7 +59,7 @@ void main() {
     expect(plays, 0);
     update(() => paused = false);
     await tester.pump();
-    await tester.pump(const Duration(seconds: 11));
+    await tester.pump(const Duration(seconds: 26));
     expect(plays, 1);
     await tester.pump(const Duration(seconds: 20));
     expect(plays, 1);

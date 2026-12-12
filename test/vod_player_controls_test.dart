@@ -137,6 +137,51 @@ Future<void> mount(
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   testWidgets(
+    'remote selects next episode when the prompt appears at thirty seconds',
+    (tester) async {
+      final engine = VodEngine();
+      final provider = VodProvider();
+      await mount(
+        tester,
+        engine,
+        provider: provider,
+        history: WatchHistory('alice'),
+      );
+      engine.frames.add(const Duration(minutes: 9, seconds: 29));
+      await tester.pump();
+      expect(find.byType(NextEpisodeCountdown), findsNothing);
+      engine.frames.add(const Duration(minutes: 9, seconds: 30));
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(NextEpisodeCountdown), findsOneWidget);
+      final play = tester.widget<TextButton>(
+        find
+            .descendant(
+              of: find.byType(NextEpisodeCountdown),
+              matching: find.byType(TextButton),
+            )
+            .first,
+      );
+      expect(play.focusNode!.hasFocus, isTrue);
+      expect(find.byType(VodPlayerControls), findsNothing);
+      final cancel = tester.widget<TextButton>(
+        find.widgetWithText(TextButton, 'Cancel'),
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      expect(cancel.focusNode!.hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      expect(play.focusNode!.hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(engine.opens, 2);
+      expect(provider.requested!.id, 'e2');
+      await tester.pumpWidget(const SizedBox());
+      provider.dispose();
+    },
+  );
+  testWidgets(
     'seek interval setting updates buttons and remote seeks without reopening playback',
     (tester) async {
       final engine = VodEngine();
@@ -154,6 +199,34 @@ void main() {
         find.byType(VodPlayerControls),
       );
       expect(controls.seekSeconds, 20);
+      for (final action in ['Rewind', 'Forward']) {
+        expect(
+          find.descendant(
+            of: find.byKey(ValueKey('vod-$action 20s')),
+            matching: find.text('20'),
+          ),
+          findsOneWidget,
+        );
+      }
+      expect(controls.seekEnabled, isTrue);
+      controls.playFocus.requestFocus();
+      await tester.pump();
+      expect(controls.playFocus.hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'player Forward 20s',
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pump();
+      expect(controls.playFocus.hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pump();
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'player Rewind 20s',
+      );
       controls.onForward();
       await tester.pumpAndSettle();
       expect(engine.sought, const Duration(minutes: 2, seconds: 20));
@@ -333,25 +406,27 @@ void main() {
         provider: provider,
         history: WatchHistory('alice'),
       );
-      engine.frames.add(const Duration(minutes: 9, seconds: 40));
+      engine.frames.add(const Duration(minutes: 9, seconds: 30));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
-      expect(find.textContaining('Play Next ('), findsOneWidget);
+      expect(find.textContaining('Next Episode ('), findsOneWidget);
       final initial = tester
-          .widget<FractionallySizedBox>(
-            find.byKey(const ValueKey('up-next-button-fill')),
+          .widget<LinearProgressIndicator>(
+            find.byKey(const ValueKey('up-next-panel-progress')),
           )
-          .widthFactor!;
+          .value!;
       await tester.pump(const Duration(seconds: 5));
       final later = tester
-          .widget<FractionallySizedBox>(
-            find.byKey(const ValueKey('up-next-button-fill')),
+          .widget<LinearProgressIndicator>(
+            find.byKey(const ValueKey('up-next-panel-progress')),
           )
-          .widthFactor!;
+          .value!;
       expect(later, greaterThan(initial));
-      expect(later, closeTo(.25, .02));
+      expect(later, closeTo(1 / 6, .04));
       expect(engine.opens, 1);
-      await tester.pump(const Duration(seconds: 16));
+      engine.frames.add(const Duration(minutes: 9, seconds: 45));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 26));
       await tester.pumpAndSettle();
       expect(engine.opens, 2);
       expect(engine.surfaces, 1);
@@ -617,15 +692,15 @@ void main() {
       expect(engine.opens, 1);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      engine.frames.add(const Duration(minutes: 9, seconds: 40));
+      engine.frames.add(const Duration(minutes: 9, seconds: 30));
       await tester.pumpAndSettle();
-      expect(find.text('Up Next'), findsOneWidget);
+      expect(find.byType(NextEpisodeCountdown), findsOneWidget);
       engine.endings.add(true);
       await tester.pumpAndSettle();
       await tester.pump(const Duration(seconds: 12));
       await tester.pumpAndSettle();
       expect(engine.opens, 1);
-      await tester.tap(find.text('Play Next'));
+      await tester.tap(find.text('Next Episode'));
       await tester.pumpAndSettle();
       expect(engine.opens, 2);
       expect(engine.surfaces, 1);

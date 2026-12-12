@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -20,6 +21,17 @@ class GuideProvider extends FakeProvider implements EpgProvider {
       description: 'Programme description',
       start: DateTime.now().subtract(const Duration(minutes: 10)),
       end: DateTime.now().add(const Duration(minutes: 20)),
+    ),
+  ];
+}
+
+class LongNameGuideProvider extends GuideProvider {
+  @override
+  Future<List<ContentItem>> getAllItems(ContentType type) async => [
+    const ContentItem(
+      id: 'long',
+      name: 'International News Network',
+      type: ContentType.live,
     ),
   ];
 }
@@ -79,6 +91,41 @@ class LongGuideProvider extends GuideProvider {
 }
 
 void main() {
+  for (final size in [const Size(1280, 720), const Size(1920, 1080)]) {
+    testWidgets('guide fits both lines of a long channel name at $size', (
+      tester,
+    ) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(home: TvGuideScreen(provider: LongNameGuideProvider())),
+      );
+      await tester.pumpAndSettle();
+      final cell = find.byKey(const ValueKey('guide-channel:long'));
+      const name = 'International News Network';
+      final label = find.descendant(of: cell, matching: find.text(name));
+      final paragraph = tester.renderObject<RenderParagraph>(label);
+      final lastLetter = paragraph
+          .getBoxesForSelection(
+            TextSelection(
+              baseOffset: name.length - 1,
+              extentOffset: name.length,
+            ),
+          )
+          .single;
+      expect(lastLetter.top, greaterThan(0));
+      expect(lastLetter.bottom, lessThanOrEqualTo(paragraph.size.height));
+      expect(
+        tester.getRect(label).bottom,
+        lessThan(tester.getRect(cell).bottom),
+      );
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   testWidgets('guide categories move focus horizontally across lazy items', (
     tester,
   ) async {

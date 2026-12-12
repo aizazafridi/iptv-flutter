@@ -64,7 +64,7 @@ class _UniversalSearchScreenState extends State<UniversalSearchScreen> {
       if (mounted && version == historyVersion) setState(() => recent = value);
     });
     search.setQuery(text.text, immediate: true);
-    search.reload();
+    search.reload(cachedOnly: text.text.trim().isEmpty);
   }
 
   @override
@@ -191,7 +191,7 @@ class _UniversalSearchScreenState extends State<UniversalSearchScreen> {
         for (var i = 0; i < items.length; i += 10) {
           result.add((
             title: i == 0 ? '${type.label} (${items.length})' : '',
-            items: items.skip(i).take(10).toList(),
+            items: items.sublist(i, (i + 10).clamp(0, items.length)),
             more: null,
           ));
         }
@@ -223,14 +223,19 @@ class _UniversalSearchScreenState extends State<UniversalSearchScreen> {
   @override
   Widget build(BuildContext context) {
     final lite = BrowsingModeSettings.instance.lite;
-    final rows = groups();
+    final keyboardOpen = editing && MediaQuery.viewInsetsOf(context).bottom > 0;
+    final rows = keyboardOpen
+        ? <({String title, List<ContentItem> items, ContentType? more})>[]
+        : groups();
     final flattened =
         <({String label, ContentItem? item, ContentType? more})>[];
-    for (final group in rows) {
-      flattened.add((label: group.title, item: null, more: group.more));
-      flattened.addAll(
-        group.items.map((item) => (label: item.name, item: item, more: null)),
-      );
+    if (lite) {
+      for (final group in rows) {
+        flattened.add((label: group.title, item: null, more: group.more));
+        flattened.addAll(
+          group.items.map((item) => (label: item.name, item: item, more: null)),
+        );
+      }
     }
     return PopScope(
       canPop: !editing,
@@ -252,6 +257,7 @@ class _UniversalSearchScreenState extends State<UniversalSearchScreen> {
           },
         },
         child: Scaffold(
+          resizeToAvoidBottomInset: false,
           backgroundColor: const Color(0xff0d111b),
           appBar: AppBar(
             title: const Text('Search'),
@@ -375,7 +381,7 @@ class _UniversalSearchScreenState extends State<UniversalSearchScreen> {
                       ),
                   ],
                 ),
-                if (search.query.isEmpty && recent.isNotEmpty)
+                if (!keyboardOpen && search.query.isEmpty && recent.isNotEmpty)
                   Align(
                     alignment: Alignment.centerLeft,
                     child: Focus(
@@ -426,13 +432,15 @@ class _UniversalSearchScreenState extends State<UniversalSearchScreen> {
                     ),
                   ),
                 if (search.pending) const LinearProgressIndicator(minHeight: 2),
-                if (search.errors.isNotEmpty)
+                if (!keyboardOpen && search.errors.isNotEmpty)
                   TextButton(
                     onPressed: search.reload,
                     child: const Text('Some content could not load. Retry'),
                   ),
                 Expanded(
-                  child: rows.isEmpty
+                  child: keyboardOpen
+                      ? const SizedBox.shrink()
+                      : rows.isEmpty
                       ? Center(
                           child: Text(
                             search.pending

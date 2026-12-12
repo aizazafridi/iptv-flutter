@@ -30,7 +30,11 @@ class XtreamClient {
       path = path.substring(0, path.length - '/player_api.php'.length);
     }
     base = uri.replace(path: path);
-    _http.connectionTimeout = const Duration(seconds: 20);
+    // Guide rows and artwork lookups can otherwise open a socket per request.
+    _http
+      ..connectionTimeout = const Duration(seconds: 20)
+      ..maxConnectionsPerHost = 2
+      ..idleTimeout = const Duration(seconds: 5);
   }
 
   Future<dynamic> request({

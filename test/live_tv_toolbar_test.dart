@@ -14,7 +14,7 @@ void main() {
     testWidgets(
       visibleButton
           ? 'equal toolbar buttons and visible Back exits Live TV'
-          : 'remote Back hides controls then exits Live TV',
+          : 'remote Back hides controls then asks to exit Live TV',
       (tester) async {
         tester.view.physicalSize = const Size(960, 540);
         tester.view.devicePixelRatio = 1;
@@ -64,12 +64,25 @@ void main() {
           'Multi View',
           'Aspect ratio',
           'Mute',
+          'Closed captions',
           'Catch-up',
           'Add to My list',
+          'Diagnostics',
         ];
-        final rects = titles
-            .map((title) => tester.getRect(find.byTooltip(title)))
-            .toList();
+        final buttons = find.descendant(
+          of: find.byType(LiveTvControls),
+          matching: find.byWidgetPredicate(
+            (w) => w is Tooltip && w.child is TextButton,
+          ),
+        );
+        expect(
+          tester.widgetList<Tooltip>(buttons).map((w) => w.message),
+          titles,
+        );
+        final rects = List.generate(
+          titles.length,
+          (index) => tester.getRect(buttons.at(index)),
+        );
         for (final rect in rects) {
           expect(rect.height, 64);
           expect(rect.width, closeTo(rects.first.width, .01));
@@ -79,7 +92,11 @@ void main() {
           expect(rects[i].center.dx - rects[i - 1].center.dx, closeTo(gap, .1));
         }
         if (visibleButton) {
-          await tester.tap(find.byTooltip('Back to dashboard'));
+          await tester.tap(
+            find.byWidgetPredicate(
+              (w) => w is IconButton && w.tooltip == 'Back to dashboard',
+            ),
+          );
         } else {
           await tester.sendKeyEvent(
             LogicalKeyboardKey.goBack,
@@ -92,6 +109,9 @@ void main() {
             LogicalKeyboardKey.goBack,
             physicalKey: PhysicalKeyboardKey.escape,
           );
+          await tester.pumpAndSettle();
+          expect(find.text('Exit Live TV?'), findsOneWidget);
+          await tester.tap(find.text('Yes'));
         }
         await tester.pumpAndSettle();
         expect(find.byType(PlayerScreen), findsNothing);

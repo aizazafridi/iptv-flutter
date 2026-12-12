@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/domain/models.dart';
 import 'package:iptv_flutter/data/xtream/xtream_provider.dart';
@@ -86,8 +87,13 @@ void main() {
   );
 
   testWidgets(
-    'live player opens transparent right-side guide with current programme',
+    'live player opens the guide with a long channel name and current programme',
     (tester) async {
+      tester.view.physicalSize = const Size(1280, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      const channel = 'International News Network Entertainment HD';
       final now = DateTime.now();
       final current = EpgProgramme(
         title: 'Current show',
@@ -98,9 +104,10 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: PlayerScreen(
+            liveTvMode: true,
             source: PlaybackSource(
               uri: Uri.parse('https://example.com/live'),
-              title: 'News',
+              title: channel,
               isLive: true,
             ),
             engineFactory: () => FakeEngine(),
@@ -117,15 +124,30 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Programme guide'));
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pumpAndSettle();
-      expect(find.byType(EpgPanel), findsOneWidget);
-      expect(find.text('Current show'), findsOneWidget);
+      await tester.tap(find.text('TV Guide'));
+      await tester.pumpAndSettle();
+      final panel = find.byType(EpgPanel);
+      expect(
+        find.descendant(of: panel, matching: find.text(channel)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: panel, matching: find.text('Current show')),
+        findsOneWidget,
+      );
       expect(find.text('Ended show'), findsNothing);
       final dialog = tester.widget<Dialog>(find.byType(Dialog));
       expect(dialog.backgroundColor, Colors.transparent);
-      expect(dialog.alignment, Alignment.centerRight);
-      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(dialog.alignment, Alignment.centerLeft);
+      expect(
+        find.descendant(
+          of: panel,
+          matching: find.byType(LinearProgressIndicator),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(find.byTooltip('Close guide'));
       await tester.pumpAndSettle();
       expect(find.byType(EpgPanel), findsNothing);

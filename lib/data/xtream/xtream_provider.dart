@@ -63,6 +63,25 @@ class XtreamProvider
 
   int _number(dynamic value) => int.tryParse(_text(value)) ?? 0;
 
+  DateTime? _addedDate(Map row) {
+    for (final field in ['added', 'added_at', 'date_added']) {
+      final value = row[field];
+      if (value == null) continue;
+      final raw = _text(value).trim();
+      final number = int.tryParse(raw);
+      if (number == null) {
+        final date = DateTime.tryParse(raw);
+        if (date != null) return date.toUtc();
+      } else if (number > 0 && number < 8640000000000) {
+        return DateTime.fromMillisecondsSinceEpoch(
+          number >= 100000000000 ? number : number * 1000,
+          isUtc: true,
+        );
+      }
+    }
+    return null;
+  }
+
   DateTime? _timestamp(dynamic value) {
     final seconds = int.tryParse(_text(value));
     if (seconds == null || seconds <= 0 || seconds >= 8640000000000) {
@@ -73,7 +92,32 @@ class XtreamProvider
 
   @override
   Future<Account> connect() async {
-    final user = _map(_map(await client.request())['user_info']);
+    final response = await client.request();
+    final user = response is Map<String, dynamic>
+        ? response['user_info']
+        : null;
+    if (user is! Map<String, dynamic>) {
+      // Some providers return an error object with HTTP 200. Never display
+      // their raw response, which can include credentials or a private URL.
+      final error = response is Map
+          ? _text(response['error'] ?? response['message']).toLowerCase()
+          : '';
+      if (error.contains('too many connections')) {
+        throw const ProviderException(
+          'The IPTV server reported too many connections. '
+          'Stop any other streams, wait a few minutes, then try again.',
+        );
+      }
+      if (error.contains('too many requests')) {
+        throw const ProviderException(
+          'The IPTV server is temporarily limiting requests. '
+          'Wait a few minutes, then try again.',
+        );
+      }
+      throw const ProviderException(
+        'The IPTV server did not return account details. Please try again later.',
+      );
+    }
     if (_text(user['auth']) != '1') {
       throw const ProviderException(
         'Authentication failed. Check your account credentials.',
@@ -135,13 +179,19 @@ class XtreamProvider
     // Providers sometimes include blank separator entries. Keep valid channels
     // available even when one catalogue entry has no usable identifier.
     final items = <ContentItem>[];
+    // Some series feeds expose only last_modified. Never mix updates into
+    // the addition order when the feed supplies actual addition dates.
+    final useModified =
+        type == ContentType.series &&
+        !rows.any((row) => row is Map && _addedDate(row) != null);
     final yearPattern = RegExp(r'\b(?:19|20)\d{2}\b');
     for (var i = 0; i < rows.length; i++) {
       // Large responses must leave time for frames and remote input.
       if (i > 0 && i % 256 == 0) await Future<void>.delayed(Duration.zero);
       final row = rows[i];
-      if (row is! Map<String, dynamic> || _text(row[idField]).trim().isEmpty)
+      if (row is! Map<String, dynamic> || _text(row[idField]).trim().isEmpty) {
         continue;
+      }
       final direct = _image(row['direct_source']);
       if (direct != null) {
         _directSources['${type.name}:${row[idField]}'] = direct;
@@ -159,7 +209,7 @@ class XtreamProvider
               ? '${type.label} ${row[idField]}'
               : _text(row['name']),
           type: type,
-          artwork: _image(row['stream_icon'] ?? row['cover']),
+          artwork: _image(row['stream_icon']) ?? _image(row['cover']),
           extension: row['container_extension']?.toString(),
           categoryId: row['category_id']?.toString() ?? categoryId,
           rating: _rating(row['rating']),
@@ -169,11 +219,9 @@ class XtreamProvider
                     ?.group(0) ??
                 '',
           ),
-          addedAt:
-              _timestamp(row['added']) ??
-              (type == ContentType.series
-                  ? _timestamp(row['last_modified'])
-                  : null),
+          addedAt: useModified
+              ? _timestamp(row['last_modified'])
+              : _addedDate(row),
         ),
       );
     }

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:iptv_flutter/application/my_list.dart';
 import 'package:iptv_flutter/application/live_favourite_groups.dart';
 import 'package:flutter/material.dart';
@@ -98,6 +99,46 @@ Future<void> openBrowser(
 }
 
 void main() {
+  testWidgets(
+    'Windows mouse selects a category, resets All Channels and searches across categories',
+    (tester) async {
+      final selection = LiveChannelBrowserSelection();
+      final played = <String>[];
+      await openBrowser(
+        tester,
+        BrowserProvider(),
+        played,
+        selection: selection,
+      );
+      Future<void> click(Finder finder) async {
+        await tester.tap(finder, kind: PointerDeviceKind.mouse);
+        await tester.pumpAndSettle();
+      }
+
+      await click(find.byKey(const ValueKey('live-category-selector')));
+      await click(find.text('Sports'));
+      expect(find.text('Sports channel'), findsOneWidget);
+      await click(find.text('All Channels'));
+      expect(selection.categoryId, 'all');
+      expect(find.text('Channel 0'), findsOneWidget);
+      await click(find.byKey(const ValueKey('live-category-selector')));
+      await click(find.text('News'));
+      await click(find.byTooltip('Search channels'));
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).readOnly,
+        isFalse,
+      );
+      expect(tester.testTextInput.isVisible, isTrue);
+      await tester.enterText(find.byType(TextField), 'sports');
+      await tester.pumpAndSettle();
+      expect(find.text('Sports channel'), findsOneWidget);
+      expect(played, isEmpty);
+      await click(find.text('Sports channel'));
+      expect(played, ['sports-1']);
+      await tester.pumpWidget(const SizedBox());
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
   testWidgets(
     'inline categories preserve drawer geometry, count, search and Back focus',
     (tester) async {

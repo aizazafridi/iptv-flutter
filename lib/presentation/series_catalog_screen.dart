@@ -229,6 +229,7 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
                 locks.allowsCategory(c),
           )
           .toList();
+      final revision = historyRevision;
       final saved = await loadWatching();
       final listed = await allowed(await myList.items(widget.type));
       final recent = RecentCatalogCache.peek(widget.provider, widget.type);
@@ -268,11 +269,11 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
           filter = null;
           if (grid) gridItems = allItems();
         }
-        watching = saved;
+        if (revision == historyRevision) watching = saved;
         savedTitles = listed;
         seed = initial;
         featured =
-            saved.firstOrNull?.item ??
+            watching.firstOrNull?.item ??
             rated.firstOrNull ??
             recentItems.firstOrNull ??
             initial.firstOrNull;
@@ -325,14 +326,17 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
         .toList();
   }
 
+  int historyRevision = 0;
   Future<void> historyChanged() async {
+    final revision = ++historyRevision;
     final entries = await loadWatching();
-    if (mounted) {
+    if (mounted && revision == historyRevision) {
       setState(() {
         final wasWatching = watching.any(
           (entry) => entry.item.id == featured?.id,
         );
         watching = entries;
+        if (entries.isNotEmpty) emptyRows.remove('continue');
         if (entries.isNotEmpty &&
             !entries.any((entry) => entry.item.id == featured?.id)) {
           featured = entries.first.item;
@@ -552,9 +556,20 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
     if (savedTitles.isNotEmpty) {
       rows.add(_Section('my-list', 'My List', () async => savedTitles));
     }
-    final recent = recentlyAdded(seed);
-    if (recent.isNotEmpty) {
-      rows.add(_Section('recent', 'Recently Added', () async => recent));
+    if (featured != null) {
+      rows.add(
+        _Section('recent', 'Recently Added', () async {
+          final catalog = await RecentCatalogCache.loadAll(
+            widget.provider,
+            widget.type,
+          );
+          final visible = await locks.visibleItems(
+            catalog,
+            excludeConfiguredLocks: true,
+          );
+          return recentlyAdded(visible);
+        }),
+      );
     }
     final rated =
         seed
@@ -567,7 +582,9 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
             .toList()
           ..sort((a, b) => b.rating!.compareTo(a.rating!));
     if (rated.isNotEmpty) {
-      final recentIds = recent.take(8).map((item) => item.id).toSet();
+      final recentIds = recentlyAdded(
+        seed,
+      ).take(8).map((item) => item.id).toSet();
       final alternatives = rated
           .where((item) => !recentIds.contains(item.id))
           .toList();
@@ -988,7 +1005,7 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
                         .firstOrNull;
                     return entry == null
                         ? item.releaseYear?.toString() ?? ''
-                        : '${entry.item.type != ContentType.series || entry.episode == null ? '' : 'S${entry.episode!.season} E${entry.episode!.number} \u00b7 '}${((entry.duration - entry.position).inSeconds / 60).ceil().clamp(0, 99999)} min left';
+                        : '${entry.item.type != ContentType.series || entry.episode == null ? '' : 'S${entry.episode!.season} E${entry.episode!.number} \u00b7 '}${entry.remainingLabel}';
                   },
                   progress: (item) {
                     final entry = watching
@@ -1604,7 +1621,7 @@ class SeriesPosterCard extends StatelessWidget {
                                 ),
                                 if (progress != null)
                                   Text(
-                                    'Resume - ${((progress!.duration - progress!.position).inSeconds / 60).ceil()} min left',
+                                    'Resume - ${progress!.remainingLabel}',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
@@ -1616,7 +1633,7 @@ class SeriesPosterCard extends StatelessWidget {
                             )
                           : progress != null
                           ? Text(
-                              'Resume - ${((progress!.duration - progress!.position).inSeconds / 60).ceil()} min left',
+                              'Resume - ${progress!.remainingLabel}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -1628,7 +1645,7 @@ class SeriesPosterCard extends StatelessWidget {
                     )
                   else if (progress != null)
                     Text(
-                      'Resume \u00b7 ${item.type == ContentType.series && progress!.episode != null ? 'S${progress!.episode!.season} E${progress!.episode!.number} \u00b7 ' : ''}${((progress!.duration - progress!.position).inSeconds / 60).ceil()} min left',
+                      'Resume \u00b7 ${item.type == ContentType.series && progress!.episode != null ? 'S${progress!.episode!.season} E${progress!.episode!.number} \u00b7 ' : ''}${progress!.remainingLabel}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(

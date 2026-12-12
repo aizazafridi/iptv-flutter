@@ -74,7 +74,7 @@ class _LiveHealthIndicatorState extends State<LiveHealthIndicator> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.circle, color: color, size: 8),
+              Icon(Icons.monitor_heart_outlined, color: color, size: 15),
               const SizedBox(width: 5),
               Text(label, style: TextStyle(color: color, fontSize: 11)),
             ],

@@ -110,7 +110,7 @@ void main() {
         name: 'Movie',
         type: ContentType.movies,
       );
-      for (final episode in [1, 2]) {
+      for (final episode in [1, 2, 3]) {
         await history.save(
           WatchEntry(
             series,
@@ -121,7 +121,7 @@ void main() {
               number: episode,
               extension: 'mp4',
             ),
-            const Duration(minutes: 2),
+            Duration(minutes: episode == 3 ? 20 : 2),
             const Duration(minutes: 20),
             DateTime.now(),
           ),
@@ -145,7 +145,9 @@ void main() {
           DateTime.now(),
         ),
       );
+      expect(await history.seriesProgress(series), hasLength(3));
       await history.removeTitle(series);
+      expect(await WatchHistory('a').seriesProgress(series), isEmpty);
       expect(
         (await WatchHistory('a').entries()).single.item.type,
         ContentType.movies,

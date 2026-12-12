@@ -100,7 +100,7 @@ class _CinematicSeriesDetailsState extends State<CinematicSeriesDetails> {
   bool completed(WatchEntry? entry) =>
       entry != null &&
       entry.duration > Duration.zero &&
-      entry.position.inMilliseconds >= entry.duration.inMilliseconds * .95;
+      entry.position >= entry.duration;
   bool resumable(WatchEntry? entry) =>
       entry != null && !completed(entry) && entry.position > Duration.zero;
 
@@ -959,7 +959,7 @@ class _EpisodeCard extends StatelessWidget {
                                 ),
                               ),
                             ),
-                          if (fraction >= .95)
+                          if (fraction >= 1)
                             const Positioned(
                               top: 6,
                               right: 6,
@@ -1015,7 +1015,7 @@ class _EpisodeCard extends StatelessWidget {
                               ),
                             ),
                           ),
-                          if (fraction > 0 && fraction < .95)
+                          if (fraction > 0 && fraction < 1)
                             Text(
                               'Resume \u00b7 ${((entry!.duration - entry!.position).inSeconds / 60).ceil()} min left',
                               maxLines: 1,

@@ -116,18 +116,29 @@ void main() {
         ];
         final catalog = await provider.getAllItems(type);
         final recent = recentlyAdded([...catalog, catalog.first]);
-        expect(
-          recent.map((item) => item.name),
-          type == ContentType.series
-              ? ['Updated', 'New', 'Old']
-              : ['New', 'Old'],
-        );
+        expect(recent.map((item) => item.name), ['New', 'Old']);
         expect(
           catalog[1].addedAt,
           DateTime.fromMillisecondsSinceEpoch(200000, isUtc: true),
         );
         expect(client.lastParams, isEmpty);
       }
+    },
+  );
+  test(
+    'recent titles use the newest duplicate and normalize date formats',
+    () async {
+      client.fixture = [
+        {'series_id': 1, 'name': 'Older', 'added': '1700000000'},
+        {
+          'series_id': 2,
+          'name': 'Middle',
+          'date_added': '2024-01-01T00:00:00Z',
+        },
+        {'series_id': 1, 'name': 'Newest', 'added_at': 1710000000000},
+      ];
+      final rows = await provider.getAllItems(ContentType.series);
+      expect(recentlyAdded(rows).map((e) => e.name), ['Newest', 'Middle']);
     },
   );
   test('catalog search omits category filter for movies and series', () async {
@@ -144,6 +155,24 @@ void main() {
       );
     }
   });
+  test(
+    'login distinguishes provider limits without exposing the response',
+    () async {
+      for (final kind in ['connections', 'requests']) {
+        client.fixture = {'error': 'Too many $kind per IP: secret'};
+        await expectLater(
+          provider.connect(),
+          throwsA(
+            isA<ProviderException>().having(
+              (e) => e.message,
+              'safe guidance',
+              allOf(contains(kind), isNot(contains('secret'))),
+            ),
+          ),
+        );
+      }
+    },
+  );
   test('auth rejection is distinct from successful transport', () async {
     client.fixture = {
       'user_info': {'auth': 0},

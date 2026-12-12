@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -24,6 +25,88 @@ WatchEntry entry(int seconds, {int duration = 600}) => WatchEntry(
 );
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  test('short and near-end stops survive reload until completion', () async {
+    final history = WatchHistory('edges');
+    for (final ms in [250, 599999]) {
+      final position = Duration(milliseconds: ms);
+      await history.save(
+        WatchEntry(
+          movie,
+          null,
+          position,
+          const Duration(minutes: 10),
+          DateTime.now(),
+        ),
+      );
+      expect((await WatchHistory('edges').entries()).single.position, position);
+    }
+    await history.save(entry(600));
+    expect(await WatchHistory('edges').entries(), isEmpty);
+  });
+  test(
+    'Resume and Continue Watching agree even with an explicitly empty legacy list',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({
+        'watch_history:empty-list': '[]',
+        'resume_positions:empty-list': jsonEncode([entry(120).toJson()]),
+      });
+      final history = WatchHistory('empty-list');
+      expect(
+        (await history.entries()).single.position,
+        const Duration(seconds: 120),
+      );
+      await history.removeTitle(movie);
+
+      final removed = WatchHistory('empty-list');
+      expect(await removed.latest(movie), isNull);
+      expect(await removed.entries(), isEmpty);
+      await removed.save(entry(180));
+      final watchedAgain = WatchHistory('empty-list');
+      expect(
+        (await watchedAgain.entries()).single.position,
+        const Duration(seconds: 180),
+      );
+    },
+  );
+  test(
+    'recovers a missing Continue Watching list from saved resume positions',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({
+        'resume_positions:missing-list': jsonEncode([entry(120).toJson()]),
+      });
+
+      final recovered = WatchHistory('missing-list');
+      expect(
+        (await recovered.entries()).single.position,
+        const Duration(seconds: 120),
+      );
+
+      await recovered.clear();
+      final reloaded = WatchHistory('missing-list');
+      expect(await reloaded.entries(), isEmpty);
+      expect(
+        (await reloaded.latest(movie))!.position,
+        const Duration(seconds: 120),
+      );
+    },
+  );
+  test(
+    'a malformed history entry does not hide other Continue Watching titles',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({
+        'watch_history:damaged': jsonEncode([
+          {'id': 'broken', 'type': 'movies'},
+          entry(120).toJson(),
+        ]),
+      });
+      final history = WatchHistory('damaged');
+      expect((await history.entries()).single.item.id, movie.id);
+      expect(
+        (await history.latest(movie))!.position,
+        const Duration(seconds: 120),
+      );
+    },
+  );
   test(
     'zero and unknown-duration events after clearing cannot erase saved resume',
     () async {
@@ -134,7 +217,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Resume'), findsOneWidget);
+      expect(find.textContaining('Resume -'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       provider.dispose();
     },
@@ -150,13 +233,13 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Play'), findsOneWidget);
+      expect(find.text('Play Movie'), findsOneWidget);
       await history.save(entry(120));
       await tester.pumpAndSettle();
-      expect(find.text('Resume'), findsOneWidget);
+      expect(find.textContaining('Resume -'), findsOneWidget);
       await history.clear();
       await tester.pumpAndSettle();
-      expect(find.text('Resume'), findsOneWidget);
+      expect(find.textContaining('Resume -'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       provider.dispose();
     },

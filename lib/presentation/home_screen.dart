@@ -96,17 +96,18 @@ class _HomeScreenState extends State<HomeScreen> {
           return KeyEventResult.handled;
         }
         if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-          avatarNodes[avatar].requestFocus();
+          avatarReturnField = index;
+          avatarPrevious.requestFocus();
           return KeyEventResult.handled;
         }
         return KeyEventResult.ignored;
       },
     ),
   );
-  final avatarNodes = List.generate(
-    ProfileAvatar.names.length,
-    (_) => FocusNode(),
-  );
+  int avatarReturnField = 0;
+  final avatarPrevious = FocusNode(debugLabel: 'previous avatar');
+  final avatarNext = FocusNode(debugLabel: 'next avatar');
+  final submitProfile = FocusNode(debugLabel: 'submit profile');
   final connectionTypeFocus = FocusNode(debugLabel: 'connection type');
   final form = GlobalKey<FormState>();
   final server = TextEditingController(),
@@ -174,9 +175,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
-    for (final node in avatarNodes) {
-      node.dispose();
-    }
+    avatarPrevious.dispose();
+    avatarNext.dispose();
+    submitProfile.dispose();
     for (final node in accountFields) {
       node.dispose();
     }
@@ -577,43 +578,72 @@ class _HomeScreenState extends State<HomeScreen> {
     ),
   );
 
-  Widget accountAvatars() => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      const Text('Choose an avatar'),
-      const SizedBox(height: 12),
-      Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          for (var index = 0; index < ProfileAvatar.names.length; index++)
-            Tooltip(
-              message: ProfileAvatar.names[index],
-              child: InkWell(
-                focusNode: avatarNodes[index],
-                onTap: () => setState(() => avatar = index),
-                borderRadius: BorderRadius.circular(32),
-                child: Container(
-                  padding: const EdgeInsets.all(3),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: avatar == index
-                          ? Theme.of(context).colorScheme.primary
-                          : Colors.transparent,
-                      width: 3,
-                    ),
-                  ),
-                  child: ProfileAvatar(index, size: 38),
-                ),
-              ),
-            ),
-        ],
-      ),
-    ],
-  );
+  void changeAvatar(int direction) {
+    setState(() => avatar = (avatar + direction) % ProfileAvatar.names.length);
+  }
 
+  Widget accountAvatars() => Focus(
+    canRequestFocus: false,
+    onKeyEvent: (_, event) {
+      if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+        return KeyEventResult.ignored;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+        avatarPrevious.requestFocus();
+      } else if (event.logicalKey == LogicalKeyboardKey.arrowRight &&
+          avatarPrevious.hasFocus) {
+        avatarNext.requestFocus();
+      } else if (event.logicalKey == LogicalKeyboardKey.arrowRight ||
+          event.logicalKey == LogicalKeyboardKey.arrowUp) {
+        final field = visibleFields.contains(avatarReturnField)
+            ? avatarReturnField
+            : visibleFields.first;
+        accountFields[field].requestFocus();
+      } else if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+        submitProfile.requestFocus();
+      } else {
+        return KeyEventResult.ignored;
+      }
+      return KeyEventResult.handled;
+    },
+    child: Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Choose an avatar'),
+            const SizedBox(height: 16),
+            Semantics(
+              label: ProfileAvatar.names[avatar],
+              image: true,
+              liveRegion: true,
+              child: ProfileAvatar(avatar, size: 144, roundedSquare: true),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                IconButton(
+                  focusNode: avatarPrevious,
+                  tooltip: 'Previous avatar',
+                  onPressed: () => changeAvatar(-1),
+                  icon: const Icon(Icons.chevron_left),
+                ),
+                Text('${avatar + 1} / ${ProfileAvatar.names.length}'),
+                IconButton(
+                  focusNode: avatarNext,
+                  tooltip: 'Next avatar',
+                  onPressed: () => changeAvatar(1),
+                  icon: const Icon(Icons.chevron_right),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
   Future<void> chooseKidsCategories() async {
     final draft = ProviderConfig(
       providerId: providerId,
@@ -776,7 +806,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        SizedBox(width: 190, child: accountAvatars()),
+                        SizedBox(width: 230, child: accountAvatars()),
                         const SizedBox(width: 32),
                         Expanded(child: fields),
                       ],
@@ -800,6 +830,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       const SizedBox(width: 12),
                       FilledButton.icon(
+                        focusNode: submitProfile,
                         onPressed: connect,
                         icon: const Icon(Icons.check),
                         label: Text(

@@ -408,10 +408,7 @@ class _CinematicMovieDetailsState extends State<CinematicMovieDetails> {
     final resume =
         saved != null &&
         saved.position > Duration.zero &&
-        saved.duration > saved.position;
-    final remaining = resume
-        ? ((saved.duration - saved.position).inSeconds / 60).ceil()
-        : 0;
+        (saved.duration <= Duration.zero || saved.duration > saved.position);
     final image =
         recoveredBackdrop ?? info.backdrop ?? info.artwork ?? info.item.artwork;
     final people = loadedCast.isNotEmpty
@@ -616,7 +613,9 @@ class _CinematicMovieDetailsState extends State<CinematicMovieDetails> {
                                           widget.resolving
                                               ? 'Preparing...'
                                               : resume
-                                              ? 'Resume - $remaining min left'
+                                              ? (saved.duration > Duration.zero
+                                                    ? 'Resume - ${saved.remainingLabel}'
+                                                    : 'Resume')
                                               : 'Play Movie',
                                         ),
                                         style: FilledButton.styleFrom(
@@ -843,7 +842,9 @@ class _CinematicMovieDetailsState extends State<CinematicMovieDetails> {
                                           ),
                                           const SizedBox(height: 6),
                                           ConstrainedBox(
-                                            constraints: const BoxConstraints(minHeight: 36),
+                                            constraints: const BoxConstraints(
+                                              minHeight: 36,
+                                            ),
                                             child: Text(
                                               movieDisplayTitle(item.name),
                                               maxLines: 2,

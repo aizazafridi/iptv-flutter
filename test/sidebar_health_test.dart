@@ -66,10 +66,17 @@ void main() {
     expect(find.text('Checking'), findsOneWidget);
     await show(1);
     expect(find.text('Good'), findsOneWidget);
+    final icon = find.byIcon(Icons.monitor_heart_outlined);
+    expect(
+      tester.getRect(icon).right,
+      lessThan(tester.getRect(find.text('Good')).left),
+    );
+    expect(tester.widget<Icon>(icon).color, Colors.greenAccent);
     await show(2, buffering: true);
     expect(find.text('Unstable'), findsOneWidget);
     await show(2, reconnecting: true);
     expect(find.text('Reconnecting'), findsOneWidget);
+    expect(tester.widget<Icon>(icon).color, Colors.redAccent);
     await tester.pumpWidget(const SizedBox());
   });
 }

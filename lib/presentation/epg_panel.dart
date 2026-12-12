@@ -83,7 +83,7 @@ class _EpgPanelState extends State<EpgPanel> with WidgetsBindingObserver {
       alignment: Alignment.centerLeft,
       insetPadding: const EdgeInsets.only(right: 16, top: 12, bottom: 12),
       child: Container(
-        width: 300,
+        width: (MediaQuery.sizeOf(context).width * .30).clamp(300.0, 400.0),
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
           color: Colors.black.withValues(alpha: 0.65),
@@ -117,6 +117,8 @@ class _EpgPanelState extends State<EpgPanel> with WidgetsBindingObserver {
                 widget.channelName,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: const TextStyle(height: 1.3),
               ),
               const SizedBox(height: 8),
               const SystemClock(),

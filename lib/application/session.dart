@@ -30,6 +30,7 @@ class Session extends ChangeNotifier {
   String? error;
   ProviderConfig? lastConfig;
   bool _disposed = false;
+  bool _connecting = false;
   bool showProfileSelectionOnStartup = true;
   String? lastProfileId;
   Future<void> setShowProfileSelection(bool value) async {
@@ -117,7 +118,7 @@ class Session extends ChangeNotifier {
     int avatar = 0,
     Future<void> Function(CategoryLocks)? configureProfile,
   }) async {
-    if (loading && provider != null) return;
+    if (_connecting || (loading && provider != null)) return;
     final existing = profiles
         .where((profile) => profile.id == config.profileId)
         .firstOrNull;
@@ -128,6 +129,7 @@ class Session extends ChangeNotifier {
       _notify();
       return;
     }
+    _connecting = true;
     loading = true;
     loadingProgress = 0;
     profileLoaded = historyLoaded = contentPrepared = false;
@@ -204,6 +206,8 @@ class Session extends ChangeNotifier {
     } catch (_) {
       candidate?.dispose();
       error = 'Could not connect or securely save the account. Please retry.';
+    } finally {
+      _connecting = false;
     }
     loading = false;
     _notify();

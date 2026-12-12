@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -13,6 +14,11 @@ import 'package:iptv_flutter/presentation/live_tv_controls.dart';
 import 'tv_guide_screen_test.dart' show GuideProvider;
 import 'guide_player_stability_test.dart' show StableEngine;
 
+class _SearchProvider extends GuideProvider {
+  @override
+  String get displayName => 'Windows search fixture';
+}
+
 const alpha = ContentItem(
   id: '1',
   name: 'Channel Alpha',
@@ -25,6 +31,43 @@ PlaybackSource source(ContentItem item) => PlaybackSource(
   isLive: true,
 );
 void main() {
+  testWidgets(
+    'Windows toolbar search accepts typing and tunes outside the starting category',
+    (tester) async {
+      final engine = StableEngine();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PlayerScreen(
+            source: source(alpha),
+            item: alpha,
+            provider: _SearchProvider(),
+            liveTvMode: true,
+            engineFactory: () => engine,
+            loadChannels: () async => [alpha],
+            resolveChannel: (item) async => source(item),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Search'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(tester.testTextInput.isVisible, isTrue);
+      await tester.enterText(find.byType(TextField), 'beta');
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.text('Channel Beta'),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(engine.opens, 2);
+      expect(find.byType(AlertDialog), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
   testWidgets(
     'Back hides visible live controls, then exits to the previous screen',
     (tester) async {
@@ -47,10 +90,28 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
       await tester.pumpAndSettle();
       expect(find.byType(LiveTvControls), findsOneWidget);
+      // Only enabled controls participate in remote traversal.
+      final diagnostics = find.text('Diagnostics');
+      for (
+        var i = 0;
+        i < 11 && !Focus.of(tester.element(diagnostics)).hasFocus;
+        i++
+      ) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pump();
+      }
+      expect(Focus.of(tester.element(diagnostics)).hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(find.text('Playback diagnostics'), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.byType(LiveTvControls), findsNothing);
       await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Yes'));
       await tester.pumpAndSettle();
       expect(find.byType(PlayerScreen), findsNothing);
       expect(find.text('Catalog'), findsOneWidget);

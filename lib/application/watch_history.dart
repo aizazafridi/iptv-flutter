@@ -16,6 +16,9 @@ class WatchEntry {
     this.duration,
     this.updated,
   );
+  String get remainingLabel => duration <= Duration.zero
+      ? 'Resume'
+      : '${((duration - position).inSeconds / 60).ceil().clamp(0, 99999)} min left';
   String get id => '${item.type.name}:${item.id}:${episode?.id ?? ''}';
   Map<String, dynamic> toJson() => {
     'id': item.id,
@@ -93,15 +96,27 @@ class WatchHistory extends ChangeNotifier {
   List<WatchEntry> _entries = [];
   List<WatchEntry> _resumeEntries = [];
   List<WatchEntry> _completed = [];
+  Set<String> _hiddenEntries = {};
+  String get _hiddenKey => 'continue_watching_hidden:$scope';
   Future<void>? _loading;
   Future<void> _writes = Future.value();
+  List<WatchEntry> _decodeEntries(String saved) {
+    final result = <WatchEntry>[];
+    for (final row in jsonDecode(saved) as List) {
+      try {
+        result.add(WatchEntry.fromJson(row as Map<String, dynamic>));
+      } catch (_) {
+        // Keep valid progress when an older or damaged record cannot be read.
+      }
+    }
+    return result;
+  }
+
   Future<void> _load() => _loading ??= () async {
     try {
       final saved = await storage.read(key: 'watch_history:$scope');
       if (saved != null) {
-        _entries = (jsonDecode(saved) as List)
-            .map((row) => WatchEntry.fromJson(row as Map<String, dynamic>))
-            .toList();
+        _entries = _decodeEntries(saved);
       }
     } catch (_) {
       /* History must never prevent playback. */
@@ -118,19 +133,32 @@ class WatchHistory extends ChangeNotifier {
           ),
         );
       } else {
-        _resumeEntries = (jsonDecode(saved) as List)
-            .map((row) => WatchEntry.fromJson(row as Map<String, dynamic>))
-            .toList();
+        _resumeEntries = _decodeEntries(saved);
       }
     } catch (_) {
       _resumeEntries = List.of(_entries);
     }
     try {
+      final hidden = await storage.read(key: _hiddenKey);
+      if (hidden != null) {
+        _hiddenEntries = (jsonDecode(hidden) as List)
+            .whereType<String>()
+            .toSet();
+      }
+      // Resume and Continue Watching share the same saved positions.
+      final recovered =
+          _resumeEntries
+              .where((entry) => !_hiddenEntries.contains(entry.id))
+              .toList()
+            ..sort((a, b) => b.updated.compareTo(a.updated));
+      _entries = recovered;
+    } catch (_) {
+      // If we cannot read removal preferences, stick to the stored list.
+    }
+    try {
       final saved = await storage.read(key: 'completed_episodes:$scope');
       if (saved != null) {
-        _completed = (jsonDecode(saved) as List)
-            .map((row) => WatchEntry.fromJson(row as Map<String, dynamic>))
-            .toList();
+        _completed = _decodeEntries(saved);
       }
     } catch (_) {
       /* Older profiles have no completion records. */
@@ -179,20 +207,50 @@ class WatchHistory extends ChangeNotifier {
 
   Future<void> clear({ContentType? type}) async {
     await _load();
+    await _hideEntries({
+      for (final entry in _entries.followedBy(_resumeEntries))
+        if (type == null || entry.item.type == type) entry.id,
+    });
+  }
+
+  Future<void> removeTitle(ContentItem item) async {
+    await _load();
+    await _hideEntries({
+      for (final entry in [..._entries, ..._resumeEntries, ..._completed])
+        if (entry.item.type == item.type && entry.item.id == item.id) entry.id,
+    }, deleteProgress: true);
+  }
+
+  Future<void> _hideEntries(
+    Set<String> ids, {
+    bool deleteProgress = false,
+  }) async {
+    final resumeBefore = _resumeEntries;
+    final completedBefore = _completed;
     final before = _entries;
-    final remaining = type == null
-        ? <WatchEntry>[]
-        : _entries.where((entry) => entry.item.type != type).toList();
+    final hiddenBefore = _hiddenEntries;
     final revision = ++_revision;
-    _entries = remaining;
-    final value = jsonEncode(remaining.map((entry) => entry.toJson()).toList());
+    if (deleteProgress) {
+      _resumeEntries = _resumeEntries
+          .where((e) => !ids.contains(e.id))
+          .toList();
+      _completed = _completed.where((e) => !ids.contains(e.id)).toList();
+      _hiddenEntries = _hiddenEntries.difference(ids);
+    } else {
+      _hiddenEntries = {..._hiddenEntries, ...ids};
+    }
+    _entries = _entries.where((entry) => !ids.contains(entry.id)).toList();
+    final value = jsonEncode(_entries.map((entry) => entry.toJson()).toList());
+    final hidden = jsonEncode(_hiddenEntries.toList());
+    final resume = deleteProgress ? jsonEncode(_resumeEntries) : null;
+    final completed = deleteProgress ? jsonEncode(_completed) : null;
     final write = _queue(() async {
-      // Clearing history must never overwrite resume data from another view.
-      if (remaining.isEmpty) {
-        await storage.delete(key: 'watch_history:$scope');
-      } else {
-        await storage.write(key: 'watch_history:$scope', value: value);
+      if (resume != null && completed != null) {
+        await storage.write(key: 'completed_episodes:$scope', value: completed);
+        await storage.write(key: 'resume_positions:$scope', value: resume);
       }
+      await storage.write(key: _hiddenKey, value: hidden);
+      await storage.write(key: 'watch_history:$scope', value: value);
     });
     notifyListeners();
     try {
@@ -200,31 +258,9 @@ class WatchHistory extends ChangeNotifier {
     } catch (_) {
       if (_revision == revision) {
         _entries = before;
-        notifyListeners();
-      }
-      rethrow;
-    }
-  }
-
-  Future<void> removeTitle(ContentItem item) async {
-    await _load();
-    final before = _entries;
-    final revision = ++_revision;
-    _entries = _entries
-        .where(
-          (entry) => entry.item.type != item.type || entry.item.id != item.id,
-        )
-        .toList();
-    final value = jsonEncode(_entries.map((entry) => entry.toJson()).toList());
-    final write = _queue(
-      () => storage.write(key: 'watch_history:$scope', value: value),
-    );
-    notifyListeners();
-    try {
-      await write;
-    } catch (_) {
-      if (_revision == revision) {
-        _entries = before;
+        _resumeEntries = resumeBefore;
+        _completed = completedBefore;
+        _hiddenEntries = hiddenBefore;
         notifyListeners();
       }
       rethrow;
@@ -235,21 +271,39 @@ class WatchHistory extends ChangeNotifier {
     await _load();
     // Buffering, startup and shutdown can report zero/unknown values. These
     // must not remove a previously valid resume point or Continue Watching row.
-    if (entry.position.inSeconds < 1 || entry.duration <= Duration.zero) {
+    if (entry.position.inMilliseconds <= 0) {
       return;
+    }
+    if (entry.duration <= Duration.zero) {
+      final previous = _resumeEntries
+          .where((saved) => saved.id == entry.id)
+          .firstOrNull;
+      if (previous != null && previous.duration > Duration.zero) {
+        entry = WatchEntry(
+          entry.item,
+          entry.episode,
+          entry.position,
+          previous.duration,
+          entry.updated,
+        );
+      }
     }
     _revision++;
     _entries.removeWhere((saved) => saved.id == entry.id);
     _resumeEntries.removeWhere((saved) => saved.id == entry.id);
     _completed.removeWhere((saved) => saved.id == entry.id);
-    if (entry.position.inMilliseconds < entry.duration.inMilliseconds * 0.95) {
+    String? hidden;
+    if (entry.duration <= Duration.zero || entry.position < entry.duration) {
+      if (_hiddenEntries.contains(entry.id)) {
+        _hiddenEntries = {..._hiddenEntries}..remove(entry.id);
+        hidden = jsonEncode(_hiddenEntries.toList());
+      }
       _entries.insert(0, entry);
       _resumeEntries.insert(0, entry);
     } else if (entry.episode != null) {
       _completed.insert(0, entry);
       if (_completed.length > 500) _completed = _completed.take(500).toList();
     }
-    if (_entries.length > 200) _entries = _entries.take(200).toList();
     final value = jsonEncode(_entries.map((entry) => entry.toJson()).toList());
     final resume = jsonEncode(
       _resumeEntries.map((entry) => entry.toJson()).toList(),
@@ -257,11 +311,14 @@ class WatchHistory extends ChangeNotifier {
     final completed = jsonEncode(
       _completed.map((entry) => entry.toJson()).toList(),
     );
-    final write = _queue(() async {
-      await storage.write(key: 'completed_episodes:$scope', value: completed);
-      await storage.write(key: 'resume_positions:$scope', value: resume);
-      await storage.write(key: 'watch_history:$scope', value: value);
-    });
+    final write = _queue(
+      () => Future.wait<void>([
+        storage.write(key: 'watch_history:$scope', value: value),
+        storage.write(key: 'resume_positions:$scope', value: resume),
+        storage.write(key: 'completed_episodes:$scope', value: completed),
+        if (hidden != null) storage.write(key: _hiddenKey, value: hidden),
+      ]),
+    );
     notifyListeners();
     try {
       await write;

@@ -36,6 +36,22 @@ class TvGuideScreen extends StatefulWidget {
 }
 
 class _TvGuideScreenState extends State<TvGuideScreen> {
+  static const channelStyle = TextStyle(
+    fontSize: 12,
+    height: 1.3,
+    fontWeight: FontWeight.w600,
+  );
+  static const cellGap = 3.0;
+  double get channelWidth =>
+      (MediaQuery.sizeOf(context).width * .20).clamp(160.0, 280.0);
+  double get rowExtent {
+    final fontSize = MediaQuery.textScalerOf(
+      context,
+    ).scale(channelStyle.fontSize!);
+    final twoLines = (fontSize * channelStyle.height!).ceilToDouble() * 2;
+    return (twoLines + 12 + cellGap).clamp(52.0, double.infinity);
+  }
+
   late Future<List<ContentItem>> channels = load();
   final refreshFocus = FocusNode(debugLabel: 'guide refresh');
   final searchFocus = FocusNode(debugLabel: 'guide search');
@@ -110,12 +126,13 @@ class _TvGuideScreenState extends State<TvGuideScreen> {
     final id = displayed[targetIndex].id;
     final version = ++channelFocusVersion;
     if (vertical.hasClients) {
-      final start = targetIndex * 52.0;
+      final extent = rowExtent;
+      final start = targetIndex * extent;
       final position = vertical.position;
       final target = start < position.pixels
           ? start
-          : start + 52 > position.pixels + position.viewportDimension
-          ? start + 52 - position.viewportDimension
+          : start + extent > position.pixels + position.viewportDimension
+          ? start + extent - position.viewportDimension
           : position.pixels;
       if ((target - position.pixels).abs() > .5) {
         vertical.jumpTo(target.clamp(0, position.maxScrollExtent));
@@ -477,9 +494,9 @@ class _TvGuideScreenState extends State<TvGuideScreen> {
   Widget timelineRow(ContentItem item, int index) => Row(
     children: [
       Container(
-        width: 160,
-        height: 49,
-        margin: const EdgeInsets.only(right: 3),
+        width: channelWidth,
+        height: rowExtent - cellGap,
+        margin: const EdgeInsets.only(right: cellGap),
         padding: const EdgeInsets.symmetric(horizontal: 10),
         color: const Color(0xff1d242c),
         child: Material(
@@ -512,10 +529,7 @@ class _TvGuideScreenState extends State<TvGuideScreen> {
                       item.name,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
+                      style: channelStyle,
                     ),
                   ),
                 ],
@@ -575,7 +589,7 @@ class _TvGuideScreenState extends State<TvGuideScreen> {
                     offset: Offset(-x, 0),
                     child: SizedBox(
                       width: timelineWidth,
-                      height: 49,
+                      height: rowExtent - cellGap,
                       child: Stack(
                         children: [
                           for (final p in entries)
@@ -818,7 +832,7 @@ class _TvGuideScreenState extends State<TvGuideScreen> {
                       child: Row(
                         children: [
                           Container(
-                            width: 163,
+                            width: channelWidth + cellGap,
                             alignment: Alignment.centerLeft,
                             padding: const EdgeInsets.only(left: 12),
                             color: const Color(0xff29313c),
@@ -909,7 +923,7 @@ class _TvGuideScreenState extends State<TvGuideScreen> {
                               0,
                             ),
                             controller: vertical,
-                            itemExtent: 52,
+                            itemExtent: rowExtent,
                             itemCount: visible.length,
                             itemBuilder: (context, index) =>
                                 timelineRow(visible[index], index),

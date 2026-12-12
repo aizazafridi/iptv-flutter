@@ -5,6 +5,33 @@ import 'package:iptv_flutter/domain/models.dart';
 
 void main() {
   test(
+    'progress with unknown duration remains in Continue Watching after reload',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({});
+      final history = WatchHistory('unknown-duration');
+      const movie = ContentItem(
+        id: 'movie',
+        name: 'Movie',
+        type: ContentType.movies,
+      );
+      await history.save(
+        WatchEntry(
+          movie,
+          null,
+          const Duration(minutes: 2),
+          Duration.zero,
+          DateTime.utc(2026),
+        ),
+      );
+      final restored = WatchHistory('unknown-duration');
+      expect(
+        (await restored.entries()).single.position,
+        const Duration(minutes: 2),
+      );
+      expect((await restored.latest(movie))!.duration, Duration.zero);
+    },
+  );
+  test(
     'clearing movie history preserves series progress in the same account',
     () async {
       FlutterSecureStorage.setMockInitialValues({});

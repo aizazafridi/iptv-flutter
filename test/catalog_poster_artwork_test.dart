@@ -242,6 +242,38 @@ void main() {
       },
     );
   }
+  testWidgets('failed provider poster retries on the same open card', (
+    tester,
+  ) async {
+    const url = 'https://example.com/transient.jpg';
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CatalogPosterArtwork(
+          item: ContentItem(
+            id: 'transient',
+            name: 'Film',
+            type: ContentType.movies,
+            artwork: Uri.parse(url),
+          ),
+          service: TmdbArtworkService(
+            persist: false,
+            client: TmdbCastService(persist: false),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final images = find.byWidgetPredicate(
+      (w) => w is CachedNetworkImage && w.imageUrl == url,
+    );
+    final original = tester.widget<CachedNetworkImage>(images);
+    original.errorWidget!(tester.element(images), url, Exception('timeout'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(tester.widget<CachedNetworkImage>(images).key, isNot(original.key));
+    await tester.pumpWidget(const SizedBox());
+  });
   testWidgets('provider artwork does not request TMDB before failure', (
     tester,
   ) async {

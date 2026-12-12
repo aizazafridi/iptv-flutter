@@ -538,7 +538,6 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
               seenSeries.add(entry.item.id),
         )
         .where((e) => allowedKeys.contains((e.item.type, e.item.id)))
-        .take(12)
         .toList();
   }
 
@@ -649,11 +648,7 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
           liveTvMode: true,
           item: item,
           provider: provider,
-          loadChannels: () => item.categoryId == null
-              ? provider.getAllItems(ContentType.live)
-              : provider.getItems(
-                  Category(item.categoryId!, '', ContentType.live),
-                ),
+          loadChannels: () => provider.getAllItems(ContentType.live),
           resolveChannel: provider.resolvePlayback,
           channelEpg: p is EpgProvider ? (p as EpgProvider).getEpg : null,
         ),
@@ -918,6 +913,8 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
                     'Music Videos',
                     Icons.music_video,
                     () => setState(() {
+                      // Release visited catalogues while browsing music. Back only reveals Home.
+                      moviesCreated = seriesCreated = trailersCreated = false;
                       musicActive = true;
                       radioActive = false;
                       trailersActive = false;
@@ -1227,6 +1224,8 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
                       ),
                     )
                   : LiteMediaList(
+                      onRemove: (item) =>
+                          confirmHistoryRemoval(context, history, item),
                       items: entries.map((e) => e.item).toList(),
                       up: () {
                         if (provider.supportedTypes.contains(
@@ -1246,7 +1245,7 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
                           (e) =>
                               e.item.id == item.id && e.item.type == item.type,
                         );
-                        return '${entry.item.type != ContentType.series || entry.episode == null ? '' : 'S${entry.episode!.season} E${entry.episode!.number} \u00b7 '}${((entry.duration - entry.position).inSeconds / 60).ceil().clamp(0, 99999)} min left';
+                        return '${entry.item.type != ContentType.series || entry.episode == null ? '' : 'S${entry.episode!.season} E${entry.episode!.number} \u00b7 '}${entry.remainingLabel}';
                       },
                       progress: (item) {
                         final entry = entries.firstWhere(
@@ -1290,10 +1289,6 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
                 separatorBuilder: (_, _) => const SizedBox(width: 14),
                 itemBuilder: (_, index) {
                   final entry = entries[index];
-                  final remaining =
-                      ((entry.duration - entry.position).inSeconds / 60)
-                          .ceil()
-                          .clamp(0, 99999);
                   return Focus(
                     canRequestFocus: false,
                     onKeyEvent: (_, event) {
@@ -1325,7 +1320,7 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
                       onRemove: () =>
                           confirmHistoryRemoval(context, history, entry.item),
                       metadata:
-                          '${entry.item.type != ContentType.series || entry.episode == null ? '' : 'S${entry.episode!.season} E${entry.episode!.number} \u00b7 '}$remaining min left',
+                          '${entry.item.type != ContentType.series || entry.episode == null ? '' : 'S${entry.episode!.season} E${entry.episode!.number} \u00b7 '}${entry.remainingLabel}',
                       progress: entry.duration.inSeconds <= 0
                           ? 0
                           : (entry.position.inSeconds /
@@ -1494,16 +1489,10 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
                           onBack: openHome,
                           onNavigation: () => navNode('Radio').requestFocus(),
                         )
-                      : musicActive
-                      ? MusicVideosScreen(
-                          key: musicCatalog,
-                          scope: history.scope,
-                          onBack: openHome,
-                          onNavigation: () =>
-                              navNode('Music Videos').requestFocus(),
-                        )
                       : IndexedStack(
-                          index: trailersActive
+                          index: musicActive
+                              ? 4
+                              : trailersActive
                               ? 3
                               : moviesActive
                               ? 2
@@ -1588,6 +1577,14 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
                               )
                             else
                               const SizedBox.shrink(),
+                            if (musicActive)
+                              MusicVideosScreen(
+                                key: musicCatalog,
+                                scope: history.scope,
+                                onBack: openHome,
+                                onNavigation: () =>
+                                    navNode('Music Videos').requestFocus(),
+                              ),
                           ],
                         ),
                 ),

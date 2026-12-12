@@ -236,8 +236,7 @@ class _LiteDetailsState extends State<LiteDetails> {
                           final status = entry == null
                               ? 'Not Watched'
                               : entry.duration > Duration.zero &&
-                                    entry.position.inMilliseconds >=
-                                        entry.duration.inMilliseconds * .95
+                                    entry.position >= entry.duration
                               ? 'Watched'
                               : 'Continue Watching \u00b7 ${remaining(entry)}';
                           return [

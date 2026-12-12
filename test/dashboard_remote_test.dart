@@ -14,6 +14,45 @@ import 'package:iptv_flutter/presentation/home_screen.dart';
 import 'tv_guide_screen_test.dart' show GuideProvider;
 
 void main() {
+  testWidgets('Back from Music Videos reuses Home without recreating Movies', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    FlutterSecureStorage.setMockInitialValues({});
+    final session = Session(ProviderRegistry(), const CredentialStore())
+      ..provider = GuideProvider()
+      ..account = const Account('demo', 'Active', null)
+      ..loading = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomeScreen(session: session, appearance: AppAppearance()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final home = find.byKey(const PageStorageKey('dashboard-scroll'));
+    final original = tester.element(home);
+    await tester.tap(find.text('Movies'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SeriesCatalogScreen), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Music Videos'));
+    await tester.pumpAndSettle();
+    expect(home, findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(tester.element(home), same(original));
+    expect(find.byType(SeriesCatalogScreen, skipOffstage: false), findsNothing);
+    expect(
+      FocusManager.instance.primaryFocus?.debugLabel,
+      'dashboard nav Home',
+    );
+    await tester.pumpWidget(const SizedBox());
+    session.dispose();
+  });
   testWidgets(
     'Fire TV starts at Home and follows sidebar to Live TV to On Now',
     (tester) async {
@@ -66,7 +105,7 @@ void main() {
       final sidebar = find.byKey(const ValueKey('dashboard-sidebar'));
       expect(
         find.descendant(of: sidebar, matching: find.byType(Scrollable)),
-        findsOneWidget,
+        findsNothing,
       );
       expect(
         find.descendant(of: sidebar, matching: find.text('Home')),

@@ -58,10 +58,14 @@ class LockedProvider
   }) async {
     await locks.load();
     final resolved = <ContentItem>[];
+    final unavailable = <ContentType>{};
     for (final item in items) {
       var categoryId = item.categoryId;
       if (categoryId == null &&
-          (locks.hasLocks(item.type) || locks.hasHidden(item.type))) {
+          (locks.hasLocks(item.type) ||
+              locks.hasHidden(item.type) ||
+              locks.kidsProfile)) {
+        if (unavailable.contains(item.type)) continue;
         try {
           final catalog = await _catalogs.putIfAbsent(
             item.type,
@@ -73,8 +77,10 @@ class LockedProvider
               ?.categoryId;
         } catch (_) {
           _catalogs.remove(item.type);
-          rethrow;
+          unavailable.add(item.type);
+          continue;
         }
+        if (categoryId == null) continue;
       }
       resolved.add(
         ContentItem(

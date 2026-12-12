@@ -182,10 +182,19 @@ void main() {
       expect(state.editing, isFalse);
       expect(state.focus.hasFocus, isTrue);
       expect(find.byType(CachedNetworkImage), findsNothing);
-      await tester.tap(find.byType(TextField));
+      expect(provider.allCalls, 0);
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pump();
+      expect(state.editing, isTrue);
+      expect(tester.testTextInput.isVisible, isTrue);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 520);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pump();
       await tester.enterText(find.byType(TextField), 'Series');
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
+      expect(state.focus.hasFocus, isTrue);
+      expect(tester.takeException(), isNull);
       expect(provider.allCalls, 1);
       expect(
         await RecentSearches('fixture-${provider.displayName}').load(),
@@ -193,6 +202,7 @@ void main() {
       );
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       state.finish();
+      tester.view.resetViewInsets();
       await tester.pump();
       await tester.tap(find.widgetWithText(ChoiceChip, 'Series'));
       await tester.pumpAndSettle();

@@ -139,12 +139,12 @@ class _PlayerEpisodeDrawerState extends State<PlayerEpisodeDrawer> {
               final saved = widget.history
                   .where((e) => e.episode?.id == episode.id)
                   .firstOrNull;
-              final progress = saved == null || saved.duration.inSeconds <= 0
+              final progress =
+                  saved == null || saved.duration.inMilliseconds <= 0
                   ? 0.0
-                  : (saved.position.inSeconds / saved.duration.inSeconds).clamp(
-                      0.0,
-                      1.0,
-                    );
+                  : (saved.position.inMilliseconds /
+                            saved.duration.inMilliseconds)
+                        .clamp(0.0, 1.0);
               final node = nodes.putIfAbsent(episode.id, () => FocusNode());
               return Focus(
                 canRequestFocus: false,
@@ -224,7 +224,7 @@ class _PlayerEpisodeDrawerState extends State<PlayerEpisodeDrawer> {
                               Text(
                                 [
                                   episode.duration,
-                                  if (progress > .95)
+                                  if (progress >= 1)
                                     'Watched'
                                   else if (saved != null)
                                     '${saved.position.inMinutes} min watched',
