@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/services.dart';
 import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -15,12 +16,13 @@ class DeviceAuthorization {
     this.expires,
     this.interval,
   );
+  String? completeUrl;
   bool cancelled = false;
   void cancel() => cancelled = true;
 }
 
 class GoogleTvAuth {
-  final http.Client client;
+  http.Client client;
   final FlutterSecureStorage storage;
   final String clientId, clientSecret;
   final DateTime Function() now;
@@ -50,8 +52,9 @@ class GoogleTvAuth {
       final tokens = Map<String, dynamic>.from(jsonDecode(raw));
       if (tokens['access_token'] is! String ||
           (tokens['access_token'] as String).isEmpty ||
-          tokens['refresh_token'] is! String ||
-          (tokens['refresh_token'] as String).isEmpty ||
+          (tokens['mobile'] != true &&
+              (tokens['refresh_token'] is! String ||
+                  (tokens['refresh_token'] as String).isEmpty)) ||
           tokens['expires'] is! String ||
           DateTime.tryParse(tokens['expires']) == null) {
         throw const FormatException();
@@ -107,7 +110,9 @@ class GoogleTvAuth {
         'Google could not start authorization. Check the TV OAuth client and try again.',
       );
     }
-    final url = Uri.tryParse(data['verification_url'] as String? ?? '');
+    final url = Uri.tryParse(
+      (data['verification_url'] ?? data['verification_uri']) as String? ?? '',
+    );
     final duration = data['expires_in'];
     final interval = data['interval'];
     if (url == null ||
@@ -125,13 +130,24 @@ class GoogleTvAuth {
         'Google returned an invalid authorization response.',
       );
     }
-    return DeviceAuthorization(
-      data['device_code'],
-      data['user_code'],
-      url.toString(),
-      now().add(Duration(seconds: duration)),
-      interval,
+    final complete = Uri.tryParse(
+      data['verification_url_complete'] ??
+          data['verification_uri_complete'] ??
+          '',
     );
+    return DeviceAuthorization(
+        data['device_code'],
+        data['user_code'],
+        url.toString(),
+        now().add(Duration(seconds: duration)),
+        interval,
+      )
+      ..completeUrl =
+          complete?.scheme == 'https' &&
+              (complete!.host == 'google.com' ||
+                  complete.host.endsWith('.google.com'))
+          ? complete.toString()
+          : null;
   }
 
   Future<bool> authorize(DeviceAuthorization request) async {
@@ -190,7 +206,12 @@ class GoogleTvAuth {
               'Google did not grant private Drive access. Connect again.',
             );
           }
-          await _save(data, generation);
+          if (data['access_token'] is! String) {
+            throw const SyncException('Missing Google grant.');
+          }
+          final identity = await _identity(data['access_token']);
+          if (request.cancelled) return false;
+          await _save({...data, ...identity}, generation);
           if (request.cancelled) {
             await disconnect();
             return false;
@@ -221,6 +242,10 @@ class GoogleTvAuth {
         );
       }
       final next = <String, dynamic>{
+        ...?_tokens,
+        'account': data['account'] ?? _tokens?['account'],
+        'email': data['email'] ?? _tokens?['email'],
+        'mobile': data['mobile'] == true,
         'access_token': data['access_token'],
         'refresh_token': data['refresh_token'] ?? _tokens?['refresh_token'],
         'expires': now()
@@ -254,7 +279,82 @@ class GoogleTvAuth {
     return _refreshing ??= _refresh().whenComplete(() => _refreshing = null);
   }
 
+  static const channel = MethodChannel('streamora/drive');
+  String? get account => _tokens?['email'] ?? _tokens?['account'];
+  Future<bool> isTV() async =>
+      await channel.invokeMethod<bool>('isTV') ?? false;
+
+  Future<Map<String, dynamic>> _identity(String token) async {
+    try {
+      final response = await client
+          .get(
+            Uri.https('www.googleapis.com', '/drive/v3/about', {
+              'fields': 'user(permissionId,emailAddress)',
+            }),
+            headers: {'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(seconds: 20));
+      if (response.statusCode == 403) {
+        throw const SyncException(
+          'Enable the Google Drive API in the OAuth project and retry.',
+        );
+      }
+      final user = jsonDecode(response.body)['user'];
+      if (user['permissionId'] is! String || user['permissionId'].isEmpty) {
+        throw const FormatException();
+      }
+      if (_tokens?['account'] != null &&
+          user['permissionId'] != _tokens!['account']) {
+        throw const SyncException(
+          'The selected Google account changed. Disconnect and confirm a new connection.',
+          reconnect: true,
+        );
+      }
+      return {'account': user['permissionId'], 'email': user['emailAddress']};
+    } on SyncException {
+      rethrow;
+    } catch (_) {
+      throw const SyncException(
+        'Cannot verify Google Drive account. Retry when online.',
+        retryable: true,
+      );
+    }
+  }
+
+  Future<void> authorizeMobile({bool interactive = true}) async {
+    final generation = _generation;
+    String? token;
+    try {
+      token = await channel.invokeMethod<String>('authorize', {
+        'interactive': interactive,
+        if (!interactive) 'clear': _tokens?['access_token'],
+      });
+    } catch (_) {
+      throw SyncException(
+        'Google authorization cancelled or unavailable. Phones and tablets require Google Play services and a registered signing certificate.',
+        reconnect: !interactive,
+      );
+    }
+    if (token == null || token.isEmpty) {
+      throw const SyncException(
+        'Google authorization expired.',
+        reconnect: true,
+      );
+    }
+    final identity = await _identity(token);
+    await _save({
+      'access_token': token,
+      'mobile': true,
+      'expires_in': 3600,
+      ...identity,
+    }, generation);
+  }
+
   Future<String> _refresh() async {
+    if (_tokens?['mobile'] == true) {
+      await authorizeMobile(interactive: false);
+      return _tokens!['access_token'];
+    }
     final generation = _generation;
     final data = await _post('/token', {
       'client_id': clientId,
@@ -288,7 +388,9 @@ class GoogleTvAuth {
   Future<void> disconnect({bool revoke = false}) async {
     _generation++;
     await _tokenWrites;
-    final token = _tokens?['refresh_token'];
+    final token = _tokens?['refresh_token'] ?? _tokens?['access_token'];
+    await storage.delete(key: tokenKey);
+    _tokens = null;
     if (revoke && token is String) {
       final response = await client
           .post(
@@ -302,7 +404,5 @@ class GoogleTvAuth {
         );
       }
     }
-    await storage.delete(key: tokenKey);
-    _tokens = null;
   }
 }

@@ -1,10 +1,11 @@
+import 'trailer_reminders.dart';
 import 'browsing_mode.dart';
 import 'profile_artwork_warmup.dart';
 import 'my_list.dart';
 import 'category_locks.dart';
 import 'recent_catalog_cache.dart';
 import 'package:flutter/foundation.dart';
-import 'dart:math';
+import 'package:uuid/uuid.dart';
 import '../data/credential_store.dart';
 import '../domain/iptv_provider.dart';
 import '../domain/models.dart';
@@ -39,6 +40,39 @@ class Session extends ChangeNotifier {
       value: value.toString(),
     );
     showProfileSelectionOnStartup = value;
+    _notify();
+  }
+
+  Future<void> reloadSyncedData(Set<String> keys) async {
+    if (_disposed) return;
+    if (keys.contains('iptv_profiles')) {
+      profiles = await store.loadProfiles() ?? [];
+      activeProfile =
+          profiles.where((p) => p.id == activeProfile?.id).firstOrNull ??
+          activeProfile;
+    }
+    if (keys.contains('show_profile_selection')) {
+      showProfileSelectionOnStartup =
+          await store.storage.read(key: 'show_profile_selection') != 'false';
+    }
+    await registry.refreshSyncedHistory(keys);
+    final active = provider;
+    final id = activeProfile?.id;
+    if (active != null && id != null) {
+      bool changed(String section) => keys.contains('$section:$id');
+      if (changed('app_background') || changed('app_card_views')) {
+        await appearance?.activate(id);
+      }
+      if (changed('category_locks')) {
+        await CategoryLocks.forProvider(active).reload();
+      }
+      if (changed('my_list') || changed('live_favourite_groups')) {
+        await MyList.forProvider(active).reload();
+      }
+      if (changed('trailer_reminders')) {
+        await TrailerReminders.forProvider(active).reload();
+      }
+    }
     _notify();
   }
 
@@ -92,7 +126,9 @@ class Session extends ChangeNotifier {
           profiles.first;
       final locks = CategoryLocks(previous.id);
       await locks.load();
-      if (!locks.profilePinRequired) {
+      if (previous.config.server.isNotEmpty &&
+          !locks.profilePinRequired &&
+          (!locks.kidsProfile || locks.hasPassword)) {
         await selectProfile(previous);
         return;
       }
@@ -136,10 +172,7 @@ class Session extends ChangeNotifier {
     loadingMessage = 'Loading';
     error = null;
     _notify();
-    final id =
-        existing?.id ??
-        config.profileId ??
-        'profile-${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(0x7fffffff)}';
+    final id = existing?.id ?? config.profileId ?? const Uuid().v4();
     final configured = _profileConfig(config, id);
     lastConfig = configured;
     IptvProvider? candidate;

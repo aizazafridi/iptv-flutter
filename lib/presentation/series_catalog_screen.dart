@@ -108,7 +108,8 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
   String liteSection = 'all';
   String? selectedTitle;
   Timer? liteSearchDelay;
-  String query = '', sort = 'provider';
+  final categoryOrder = CategoryOrder();
+  String query = '', sort = 'date';
   Future<List<ContentItem>>? gridItems;
   int generation = 0;
   double rowExtent = 320, heroExtent = 300, posterWidth = 130;
@@ -603,7 +604,7 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
         _Section(
           'category:${category.id}',
           category.name,
-          () => loadCategory(category),
+          () => loadCategory(category).then(categoryOrder.newestFirst),
         ),
       );
     }
@@ -938,6 +939,8 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
                     ? watching.map((e) => e.item).toList()
                     : liteSection == 'list'
                     ? savedTitles
+                    : sort == 'date'
+                    ? categoryOrder.newestFirst(items)
                     : items;
                 final allowedIds = items.map((item) => item.id).toSet();
                 final terms = query.trim().toLowerCase().split(RegExp(r'\s+'));
@@ -958,12 +961,6 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
                     items.sort(
                       (a, b) =>
                           b.name.toLowerCase().compareTo(a.name.toLowerCase()),
-                    );
-                  case 'date':
-                    items.sort(
-                      (a, b) => (b.addedAt ?? DateTime(1970)).compareTo(
-                        a.addedAt ?? DateTime(1970),
-                      ),
                     );
                   case 'year':
                     items.sort(
@@ -1161,9 +1158,13 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
       if (!snapshot.hasData) {
         return Center(child: Text('Loading $catalogLower catalog'));
       }
-      final source = snapshot.data!;
+      final source = sort == 'date'
+          ? categoryOrder.newestFirst(snapshot.data!)
+          : snapshot.data!;
       final rows = query.isEmpty
-          ? (sort == 'provider' ? source : List<ContentItem>.of(source))
+          ? (sort == 'provider' || sort == 'date'
+                ? source
+                : List<ContentItem>.of(source))
           : source
                 .where((item) => item.name.toLowerCase().contains(query))
                 .toList();
@@ -1175,12 +1176,6 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
         case 'za':
           rows.sort(
             (a, b) => b.name.toLowerCase().compareTo(a.name.toLowerCase()),
-          );
-        case 'date':
-          rows.sort(
-            (a, b) => (b.addedAt ?? DateTime(1970)).compareTo(
-              a.addedAt ?? DateTime(1970),
-            ),
           );
         case 'year':
           rows.sort(

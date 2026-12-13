@@ -142,8 +142,10 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Appearance and browsing'));
-      await tester.tap(find.text('Appearance and browsing'));
+      await tester.ensureVisible(find.text('Appearance'));
+      await tester.tap(find.text('Appearance'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Browsing mode'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Lite'));
       await tester.tap(find.text('Lite'));

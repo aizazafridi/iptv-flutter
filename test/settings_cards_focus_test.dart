@@ -3,21 +3,19 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:iptv_flutter/application/appearance.dart';
-import 'package:iptv_flutter/application/session.dart';
 import 'package:iptv_flutter/application/category_locks.dart';
-import 'package:iptv_flutter/data/credential_store.dart';
 import 'package:iptv_flutter/domain/models.dart';
 import 'package:iptv_flutter/presentation/settings_screen.dart';
 import 'package:iptv_flutter/presentation/category_lock_settings_screen.dart';
-import 'profiles_locks_test.dart' show CatalogFixture, registry, config;
+import 'profiles_locks_test.dart' show CatalogFixture;
+import 'settings_fixture.dart';
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
-  testWidgets('Settings cards open separate panels and Back returns to cards', (
+  testWidgets('Settings menu stays visible as the active panel changes', (
     tester,
   ) async {
-    final session = Session(registry(), const CredentialStore());
-    await session.connect(config('settings-cards'));
+    final session = settingsSession();
     final appearance = AppAppearance();
     await tester.pumpWidget(
       MaterialApp(
@@ -29,10 +27,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Profile settings'), findsOneWidget);
-    expect(find.text('Playback defaults'), findsNothing);
-    await tester.ensureVisible(find.text('About and credits'));
-    await tester.tap(find.text('About and credits'));
+    expect(find.text('Profiles'), findsOneWidget);
+    expect(find.text('Seek interval'), findsNothing);
+    await tester.ensureVisible(find.text('About'));
+    await tester.tap(find.text('About'));
     await tester.pumpAndSettle();
     expect(
       find.text(
@@ -42,13 +40,13 @@ void main() {
     );
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Player settings'));
+    await tester.tap(find.text('Playback'));
     await tester.pumpAndSettle();
-    expect(find.text('Playback defaults'), findsOneWidget);
-    expect(find.text('Profile settings'), findsNothing);
+    expect(find.text('Seek interval'), findsOneWidget);
+    expect(find.text('Profiles'), findsOneWidget);
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
-    expect(find.text('Profile settings'), findsOneWidget);
+    expect(find.text('Profiles'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     session.dispose();
     appearance.dispose();

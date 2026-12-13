@@ -1,3 +1,4 @@
+import '../cloud/cloud_sync.dart';
 import 'companion_route_observer.dart';
 import '../application/live_captions.dart';
 import '../playback/playback_diagnostics.dart';
@@ -1886,7 +1887,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     previewDebounce?.cancel();
     previewHide?.cancel();
     previewVersion++;
-    CompanionRouteObserver.trackCleanup(saveProgress());
+    CompanionRouteObserver.trackCleanup(
+      saveProgress().whenComplete(CloudSync.instance.playbackStopped),
+    );
     for (final sub in subscriptions) {
       unawaited(sub.cancel());
     }

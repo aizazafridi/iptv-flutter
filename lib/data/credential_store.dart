@@ -1,3 +1,4 @@
+import '../data/app_storage.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -6,7 +7,7 @@ import '../domain/models.dart';
 class CredentialStore {
   static const _key = 'iptv_account';
   final FlutterSecureStorage storage;
-  const CredentialStore({this.storage = const FlutterSecureStorage()});
+  const CredentialStore({this.storage = const AppStorage()});
   Future<ProviderConfig?> load() async {
     final saved = await storage.read(key: _key);
     if (saved != null) {

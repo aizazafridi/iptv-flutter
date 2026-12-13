@@ -1,3 +1,4 @@
+import '../data/app_storage.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -5,7 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 class SportsFavorites extends ChangeNotifier {
   final String scope;
   final FlutterSecureStorage storage;
-  SportsFavorites(this.scope, {this.storage = const FlutterSecureStorage()});
+  SportsFavorites(this.scope, {this.storage = const AppStorage()});
   bool closed = false;
   @override
   void dispose() {

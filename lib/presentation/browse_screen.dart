@@ -4,6 +4,7 @@ import 'live_my_list_panel.dart';
 import '../application/live_favourite_groups.dart';
 import 'title_access.dart';
 import '../application/recent_catalog_cache.dart';
+import '../application/recent_items.dart';
 import 'package:flutter/material.dart';
 import 'activation_text_field.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
@@ -74,22 +75,21 @@ class _BrowseScreenState extends State<BrowseScreen> {
     await widget.appearance?.setCards(widget.type, next);
   }
 
-  String categorySort = 'provider', titleSort = 'provider';
+  final categoryOrder = CategoryOrder();
+  String categorySort = 'provider';
+  String? selectedTitleSort;
+  String get titleSort =>
+      selectedTitleSort ??
+      (widget.type == ContentType.live ? 'provider' : 'date');
   final Map<String, DateTime> categoryDates = {};
   bool sortingCategories = false;
   List<ContentItem> sortTitles(List<ContentItem> source) {
+    if (titleSort == 'date') return categoryOrder.newestFirst(source);
     final result = List<ContentItem>.of(source);
     if (titleSort == 'name') {
       result.sort(
         (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
       );
-    }
-    if (titleSort == 'date') {
-      result.sort((a, b) {
-        if (a.addedAt == null) return b.addedAt == null ? 0 : 1;
-        if (b.addedAt == null) return -1;
-        return b.addedAt!.compareTo(a.addedAt!);
-      });
     }
     return result;
   }
@@ -193,7 +193,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
       if (categories) {
         changeCategorySort(value);
       } else {
-        setState(() => titleSort = value);
+        setState(() => selectedTitleSort = value);
       }
     },
     itemBuilder: (_) => const [
@@ -208,9 +208,10 @@ class _BrowseScreenState extends State<BrowseScreen> {
     bool refresh = false,
   }) {
     if (refresh) rowItems.remove(category.id);
-    return rowItems
-        .putIfAbsent(category.id, () => widget.provider.getItems(category))
-        .then(sortTitles);
+    return rowItems.putIfAbsent(
+      category.id,
+      () => widget.provider.getItems(category),
+    );
   }
 
   bool showingRecent = false;
@@ -785,7 +786,8 @@ class _BrowseScreenState extends State<BrowseScreen> {
             : 'category-row:${category.id}:$lockRevision',
       ),
       title: category.name,
-      load: (refresh) => loadCategory(category, refresh: refresh),
+      load: (refresh) =>
+          loadCategory(category, refresh: refresh).then(sortTitles),
       onMore: () => select(category),
       onOpen: openItem,
     );
@@ -899,9 +901,15 @@ class _BrowseScreenState extends State<BrowseScreen> {
                         () => items = loadCategory(selected!, refresh: true),
                       ),
                 builder: (rows) {
-                  final filtered = sortTitles(rows)
-                      .where((item) => item.name.toLowerCase().contains(search))
-                      .toList();
+                  final filtered =
+                      (selectedTitleSort == null &&
+                                  (showingContinue || showingMyList)
+                              ? rows
+                              : sortTitles(rows))
+                          .where(
+                            (item) => item.name.toLowerCase().contains(search),
+                          )
+                          .toList();
                   if (filtered.isEmpty) {
                     return EmptyState(
                       showingRecent && rows.isEmpty
@@ -1011,7 +1019,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
                     return groups.channels(liveMyListGroup, saved);
                   }()
                 : category != null
-                ? loadCategory(category)
+                ? loadCategory(category).then(sortTitles)
                 : widget.provider.getAllItems(ContentType.live),
             resolveChannel: (channel) =>
                 widget.provider.resolvePlayback(channel),

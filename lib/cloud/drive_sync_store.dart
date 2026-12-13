@@ -53,7 +53,13 @@ class DriveSyncStore {
             reconnect: true,
           );
         }
-        if (response.statusCode == 429 || response.statusCode >= 500) {
+        if (response.statusCode == 429 ||
+            response.statusCode >= 500 ||
+            (response.statusCode == 403 &&
+                utf8
+                    .decode(bytes, allowMalformed: true)
+                    .toLowerCase()
+                    .contains('ratelimitexceeded'))) {
           throw SyncException(
             'Google Drive is busy or rate limited. Sync will retry later.',
             retryable: true,
@@ -91,6 +97,41 @@ class DriveSyncStore {
     }
   }
 
+  // Capture the cursor BEFORE listing. Files published during pagination
+  // must also appear on the following pass.
+  Future<String> cursor() async {
+    final raw = await request(
+      'GET',
+      Uri.https('www.googleapis.com', '/drive/v3/changes/startPageToken', {
+        'fields': 'startPageToken',
+      }),
+    );
+    return jsonDecode(raw)['startPageToken'] as String;
+  }
+
+  Future<String?> unchanged(String token, Map<String, String> seen) async {
+    final raw = await request(
+      'GET',
+      Uri.https('www.googleapis.com', '/drive/v3/changes', {
+        'pageToken': token,
+        'spaces': 'appDataFolder',
+        'fields':
+            'newStartPageToken,nextPageToken,changes(fileId,removed,file(name,version))',
+      }),
+    );
+    final result = jsonDecode(raw);
+    if (result['nextPageToken'] != null) return null;
+    for (final change in result['changes'] as List) {
+      final file = change['file'];
+      if (change['removed'] == true || file == null) return null;
+      if ((file['name'] as String).startsWith('streamora_sync_') &&
+          seen[change['fileId']] != file['version'].toString()) {
+        return null;
+      }
+    }
+    return result['newStartPageToken'] as String;
+  }
+
   Future<List<DriveSyncFile>> list() async {
     final result = <DriveSyncFile>[];
     String? page;
@@ -101,12 +142,19 @@ class DriveSyncStore {
         Uri.https('www.googleapis.com', '/drive/v3/files', {
           'spaces': 'appDataFolder',
           'q': "trashed = false and name contains 'streamora_sync_'",
-          'fields': 'nextPageToken,files(id,name,version,size)',
-          'pageSize': '100',
+          'fields':
+              'incompleteSearch,nextPageToken,files(id,name,version,size)',
+          'pageSize': '1000',
           'pageToken': ?page,
         }),
       );
       final data = jsonDecode(raw);
+      if (data['incompleteSearch'] == true) {
+        throw const SyncException(
+          'Drive listing incomplete. Retrying.',
+          retryable: true,
+        );
+      }
       for (final row in data['files'] as List) {
         final size = int.tryParse('${row['size']}') ?? -1;
         if (size < 0 || size > SyncCrypto.maxBytes) {
@@ -119,7 +167,7 @@ class DriveSyncStore {
         );
       }
       page = data['nextPageToken'] as String?;
-      if (result.length > 10000 || (page != null && !pages.add(page))) {
+      if (page != null && !pages.add(page)) {
         throw const SyncException(
           'Cloud history exceeds this version’s safe limit. No data was deleted.',
         );
@@ -136,7 +184,11 @@ class DriveSyncStore {
       {'alt': 'media'},
     ),
   );
-  Future<void> upload(String batchId, String encrypted) async {
+  Future<String> upload(
+    String batchId,
+    String encrypted,
+    Map<String, String> versions,
+  ) async {
     final boundary = 'streamora_${syncId()}';
     final metadata = jsonEncode({
       'name': 'streamora_sync_$batchId.json',
@@ -146,14 +198,18 @@ class DriveSyncStore {
     final body =
         '--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$metadata\r\n'
         '--$boundary\r\nContent-Type: application/json\r\n\r\n$encrypted\r\n--$boundary--\r\n';
-    await request(
+    final raw = await request(
       'POST',
       Uri.https('www.googleapis.com', '/upload/drive/v3/files', {
         'uploadType': 'multipart',
-        'fields': 'id',
+        'fields': 'id,version',
       }),
       body: body,
       contentType: 'multipart/related; boundary=$boundary',
     );
+    final result = jsonDecode(raw);
+    final id = result['id'] as String;
+    if (result['version'] != null) versions[id] = result['version'].toString();
+    return id;
   }
 }

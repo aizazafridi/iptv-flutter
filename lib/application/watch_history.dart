@@ -1,3 +1,4 @@
+import '../data/app_storage.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -92,12 +93,25 @@ class WatchHistory extends ChangeNotifier {
       _providers[provider] ??= WatchHistory('fixture-${provider.displayName}');
   final String scope;
   final FlutterSecureStorage storage;
-  WatchHistory(this.scope, {this.storage = const FlutterSecureStorage()});
+  WatchHistory(this.scope, {this.storage = const AppStorage()});
   List<WatchEntry> _entries = [];
   List<WatchEntry> _resumeEntries = [];
   List<WatchEntry> _completed = [];
   Set<String> _hiddenEntries = {};
   String get _hiddenKey => 'continue_watching_hidden:$scope';
+  Future<void> reload() async {
+    await _loading;
+    await _writes;
+    _entries = [];
+    _resumeEntries = [];
+    _completed = [];
+    _hiddenEntries = {};
+    _revision++;
+    _loading = null;
+    await _load();
+    notifyListeners();
+  }
+
   Future<void>? _loading;
   Future<void> _writes = Future.value();
   List<WatchEntry> _decodeEntries(String saved) {

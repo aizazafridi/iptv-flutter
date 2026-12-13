@@ -2,20 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:iptv_flutter/application/appearance.dart';
-import 'package:iptv_flutter/application/session.dart';
 import 'package:iptv_flutter/application/watch_history.dart';
-import 'package:iptv_flutter/data/credential_store.dart';
 import 'package:iptv_flutter/domain/models.dart';
 import 'package:iptv_flutter/presentation/settings_screen.dart';
-import 'profiles_locks_test.dart' show registry, config;
+import 'settings_fixture.dart';
 
 void main() {
   testWidgets(
     'settings simplify appearance and require confirmation before clearing history',
     (tester) async {
       FlutterSecureStorage.setMockInitialValues({});
-      final session = Session(registry(), const CredentialStore());
-      await session.connect(config('settings-cleanup'));
+      final session = settingsSession();
       final history = WatchHistory.forProvider(session.provider!);
       await history.save(
         WatchEntry(
@@ -41,7 +38,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Player settings'), findsNothing);
-      await tester.tap(find.text('Appearance and browsing'));
+      await tester.tap(find.text('Appearance'));
       await tester.pumpAndSettle();
       expect(find.text('Color'), findsOneWidget);
       for (final label in ['Live TV cards', 'Movies cards', 'Series cards']) {
@@ -49,8 +46,8 @@ void main() {
       }
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Storage and history'));
-      await tester.tap(find.text('Storage and history'));
+      await tester.ensureVisible(find.text('Storage & Cache'));
+      await tester.tap(find.text('Storage & Cache'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Clear watch history'));
       await tester.pumpAndSettle();
@@ -68,6 +65,10 @@ void main() {
       await tester.tap(find.text('Clear history'));
       await tester.pumpAndSettle();
       expect(await history.entries(), isEmpty);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Recordings'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Delete all recordings'));
       await tester.pumpAndSettle();
       expect(find.text('Delete all recordings?'), findsOneWidget);

@@ -1,3 +1,4 @@
+import '../data/app_storage.dart';
 import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../data/radio_repository.dart';
@@ -5,7 +6,7 @@ import '../data/radio_repository.dart';
 class RadioLibrary {
   final String scope;
   final FlutterSecureStorage storage;
-  RadioLibrary(this.scope, {this.storage = const FlutterSecureStorage()});
+  RadioLibrary(this.scope, {this.storage = const AppStorage()});
   List<RadioStation> favorites = [], recent = [];
   String preferredCategory = 'All Radio';
 

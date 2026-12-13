@@ -1,17 +1,16 @@
+import 'settings_fixture.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:iptv_flutter/application/category_locks.dart';
 import 'package:iptv_flutter/application/appearance.dart';
-import 'package:iptv_flutter/application/session.dart';
-import 'package:iptv_flutter/data/credential_store.dart';
 import 'package:iptv_flutter/data/locked_provider.dart';
 import 'package:iptv_flutter/domain/models.dart';
 import 'package:iptv_flutter/presentation/settings_screen.dart';
 import 'package:iptv_flutter/presentation/title_lock_settings_screen.dart';
 import 'package:iptv_flutter/presentation/category_lock_settings_screen.dart';
-import 'profiles_locks_test.dart' show CatalogFixture, registry, config;
+import 'profiles_locks_test.dart' show CatalogFixture;
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
@@ -163,8 +162,7 @@ void main() {
   testWidgets('parental settings require the profile PIN on each entry', (
     tester,
   ) async {
-    final session = Session(registry(), const CredentialStore());
-    await session.connect(config('gate'));
+    final session = settingsSession();
     final locks = CategoryLocks.forProvider(session.provider!);
     await locks.setPassword('123456');
     final appearance = AppAppearance();
@@ -178,7 +176,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Parental controls'));
+    await tester.tap(find.text('Parental Controls').first);
     await tester.pumpAndSettle();
     expect(find.text('Enter parental PIN'), findsOneWidget);
     expect(find.text('Set or change parental PIN'), findsNothing);
@@ -192,7 +190,7 @@ void main() {
     expect(find.text('Set or change parental PIN'), findsOneWidget);
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Parental controls'));
+    await tester.tap(find.text('Parental Controls').first);
     await tester.pumpAndSettle();
     expect(find.text('Enter parental PIN'), findsOneWidget);
     await tester.tap(find.text('Cancel'));

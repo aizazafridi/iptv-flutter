@@ -23,12 +23,21 @@ class SyncRecord {
   final int revision;
   final String device;
   final String actionAt;
-  const SyncRecord(this.value, this.revision, this.device, this.actionAt);
+  final String createdAt;
+  const SyncRecord(
+    this.value,
+    this.revision,
+    this.device,
+    this.actionAt, [
+    String? created,
+  ]) : createdAt = created ?? actionAt;
   Map<String, dynamic> toJson() => {
     'value': value,
     'revision': revision,
     'device': device,
     'actionAt': actionAt,
+    'createdAt': createdAt,
+    'deletedAt': value == null ? actionAt : null,
   };
   factory SyncRecord.fromJson(dynamic data) {
     if (data is! Map ||
@@ -37,6 +46,9 @@ class SyncRecord {
         data['revision'] > 9007199254740991 ||
         data['device'] is! String ||
         !RegExp(r'^[a-f0-9]{32}$').hasMatch(data['device']) ||
+        (data['createdAt'] != null &&
+            (data['createdAt'] is! String ||
+                DateTime.tryParse(data['createdAt']) == null)) ||
         data['actionAt'] is! String ||
         DateTime.tryParse(data['actionAt']) == null) {
       throw const SyncException(
@@ -48,16 +60,18 @@ class SyncRecord {
       data['revision'],
       data['device'],
       data['actionAt'],
+      data['createdAt'],
     );
   }
   bool newerThan(SyncRecord other, {bool playback = false}) {
-    if (playback && actionAt != other.actionAt) {
-      return actionAt.compareTo(other.actionAt) > 0;
-    }
+    final time = DateTime.parse(
+      actionAt,
+    ).compareTo(DateTime.parse(other.actionAt));
+    // A total order is required even for three-way merges with a deletion.
+    if (playback && time != 0) return time > 0;
     if (revision != other.revision) return revision > other.revision;
-    if (actionAt != other.actionAt) {
-      return actionAt.compareTo(other.actionAt) > 0;
-    }
+    if ((value == null) != (other.value == null)) return value == null;
+    if (time != 0) return time > 0;
     return device.compareTo(other.device) > 0;
   }
 }
@@ -107,14 +121,16 @@ class SyncDocument {
   }
 
   Map<String, dynamic> toJson() => {
-    'schemaVersion': 1,
+    'schemaVersion': 2,
+    'minimumSchemaVersion': 2,
     'application': 'Streamora',
     'clock': revision,
     'records': records.map((k, v) => MapEntry(k, v.toJson())),
   };
   factory SyncDocument.fromJson(dynamic data) {
     if (data is! Map ||
-        data['schemaVersion'] != 1 ||
+        ![1, 2].contains(data['schemaVersion']) ||
+        (data['minimumSchemaVersion'] ?? 1) > 2 ||
         data['application'] != 'Streamora') {
       throw const SyncException(
         'Unsupported cloud schema. Update Streamora before syncing.',
@@ -173,7 +189,13 @@ class SyncDocument {
           value['v']['updated'],
         ).toUtc().toIso8601String();
       }
-      changes[key] = SyncRecord(value, next, device, action);
+      changes[key] = SyncRecord(
+        value,
+        next,
+        device,
+        action,
+        records[key]?.createdAt,
+      );
     }
     final delta = SyncDocument(changes);
     merge(delta);
@@ -269,6 +291,9 @@ abstract final class SyncProjection {
           };
         case 'list':
           final order = (node['order'] as List).cast<String>();
+          if (order.toSet().length != order.length) {
+            throw const FormatException();
+          }
           final all = [
             ...order.where(names.contains),
             ...(names.difference(order.toSet()).toList()..sort()),

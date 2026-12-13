@@ -3,6 +3,28 @@ import 'package:iptv_flutter/application/recent_items.dart';
 import 'package:iptv_flutter/domain/models.dart';
 
 void main() {
+  for (final type in [ContentType.movies, ContentType.series]) {
+    test('$type categories keep all titles, newest first and undated last', () {
+      final order = CategoryOrder();
+      final rows = List.generate(
+        50,
+        (i) => ContentItem(
+          id: '$i',
+          name: 'Title $i',
+          type: type,
+          addedAt: i < 2 ? null : DateTime.utc(2026, 1, i ~/ 2),
+        ),
+      );
+      final sorted = order.newestFirst(rows);
+      expect(sorted.length, rows.length);
+      expect(sorted.take(4).map((item) => item.id), ['48', '49', '46', '47']);
+      expect(sorted.skip(48).map((item) => item.id), ['0', '1']);
+      expect(rows.first.id, '0');
+      expect(order.newestFirst(rows), same(sorted));
+      expect(order.newestFirst(rows.sublist(0, 6)).first.id, '4');
+    });
+  }
+
   test('recent movies and series contain only the 25 newest titles', () {
     for (final type in [ContentType.movies, ContentType.series]) {
       final rows = recentlyAdded(

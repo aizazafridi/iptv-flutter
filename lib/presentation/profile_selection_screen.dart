@@ -9,6 +9,7 @@ class ProfileSelectionScreen extends StatefulWidget {
   final String? lastProfileId, error;
   final Future<void> Function(AccountProfile) onSelect, onManage;
   final VoidCallback onAdd;
+  final VoidCallback? onRestore;
   const ProfileSelectionScreen({
     super.key,
     required this.profiles,
@@ -17,6 +18,7 @@ class ProfileSelectionScreen extends StatefulWidget {
     required this.onSelect,
     required this.onManage,
     required this.onAdd,
+    this.onRestore,
   });
   @override
   State<ProfileSelectionScreen> createState() => _ProfileSelectionScreenState();
@@ -239,9 +241,15 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                             focusNode: manageFocus,
                             onPressed: selecting
                                 ? null
-                                : () => setState(() => managing = !managing),
+                                : widget.onRestore ??
+                                      () =>
+                                          setState(() => managing = !managing),
                             child: Text(
-                              managing ? 'Done' : 'Manage Profiles',
+                              widget.onRestore != null
+                                  ? 'Restore from Google Drive'
+                                  : managing
+                                  ? 'Done'
+                                  : 'Manage Profiles',
                               style: const TextStyle(fontSize: 13),
                             ),
                           ),

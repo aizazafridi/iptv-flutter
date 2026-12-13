@@ -1,3 +1,4 @@
+import '../data/app_storage.dart';
 import 'live_favourite_groups.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
@@ -18,7 +19,7 @@ class MyList extends ChangeNotifier {
   final FlutterSecureStorage storage;
   MyList(
     this.scope, {
-    this.storage = const FlutterSecureStorage(),
+    this.storage = const AppStorage(),
     LiveFavouriteGroups? groups,
   }) : groups = groups ?? LiveFavouriteGroups(scope, storage: storage) {
     this.groups.addListener(notifyListeners);
@@ -30,6 +31,15 @@ class MyList extends ChangeNotifier {
   }
 
   List<ContentItem> _items = [];
+  Future<void> reload() async {
+    await _loading;
+    await _writes;
+    await groups.reload();
+    _items = [];
+    _loading = null;
+    await load();
+  }
+
   Future<void>? _loading;
   Future<void> _writes = Future.value();
   Future<void> load() => _loading ??= () async {

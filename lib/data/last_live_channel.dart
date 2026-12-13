@@ -1,3 +1,4 @@
+import '../data/app_storage.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -13,7 +14,7 @@ class LastLiveChannel {
       _changes.putIfAbsent(scope, () => ValueNotifier<int>(0));
   final String scope;
   final FlutterSecureStorage storage;
-  LastLiveChannel(this.scope, {this.storage = const FlutterSecureStorage()});
+  LastLiveChannel(this.scope, {this.storage = const AppStorage()});
   factory LastLiveChannel.forProvider(IptvProvider provider) =>
       LastLiveChannel(WatchHistory.forProvider(provider).scope);
   Future<void> save(ContentItem channel) {

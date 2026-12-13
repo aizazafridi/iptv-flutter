@@ -1,3 +1,4 @@
+import '../data/app_storage.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -28,7 +29,7 @@ class TrailerReminders extends ChangeNotifier {
   final DateTime Function() clock;
   TrailerReminders(
     this.scope, {
-    this.storage = const FlutterSecureStorage(),
+    this.storage = const AppStorage(),
     DateTime Function()? clock,
   }) : clock = clock ?? DateTime.now;
   List<TrailerMovie> _items = [];
@@ -41,6 +42,17 @@ class TrailerReminders extends ChangeNotifier {
   bool contains(int id) => _items.any((m) => m.id == id);
   ({bool release, bool availability}) preferences(int id) =>
       _preferences[id] ?? (release: true, availability: true);
+  Future<void> reload() async {
+    await _loading;
+    await _writes;
+    _items = [];
+    _preferences.clear();
+    _notices.clear();
+    _events.clear();
+    _loading = null;
+    await load();
+  }
+
   Future<void>? _loading;
   Future<void> _writes = Future.value();
   Future<void> load() => _loading ??= () async {

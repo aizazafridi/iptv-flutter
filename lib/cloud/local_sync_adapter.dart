@@ -11,10 +11,15 @@ import 'sync_document.dart';
 class LocalSyncAdapter {
   final FlutterSecureStorage storage;
   LocalSyncAdapter(this.storage);
-  static const scalarKeys = {'show_profile_selection', 'browsing_mode'};
-  static const scalarSections = {'app_background', 'opensubtitles_api_key'};
+  Set<String> changedKeys = {};
+  static const scalarKeys = {'show_profile_selection'};
+  static const scalarSections = {'app_background'};
   static const jsonSections = {
     'my_list',
+    'recent_live_channels',
+    'last_live_channel',
+    'continue_watching_hidden',
+    'subtitle_choice:live-cc',
     'live_favourite_groups',
     'watch_history',
     'resume_positions',
@@ -31,12 +36,29 @@ class LocalSyncAdapter {
   static const portablePlayback = {'autoplayNext', 'seek', 'rate'};
   static bool allowed(String key) =>
       key == 'iptv_profiles' ||
+      RegExp(r'^subtitle_choice:live-cc:[^:]+$').hasMatch(key) ||
       scalarKeys.contains(key) ||
-      (key.contains(':') &&
+      (key.indexOf(':') > 0 &&
+          key.indexOf(':') == key.lastIndexOf(':') &&
+          !key.endsWith(':') &&
           {...scalarSections, ...jsonSections}.contains(key.split(':').first));
   static bool scalar(String key) =>
       scalarKeys.contains(key) || scalarSections.contains(key.split(':').first);
-  Future<Map<String, Object?>> read() => LocalStorageGate.exclusive(_read);
+  int _revision = -1;
+  Map<String, Object?>? _snapshot;
+  // Reuse only within a sync cycle. Every participating repository write
+  // advances the gate revision, including membership transaction markers.
+  Future<Map<String, Object?>> read({bool fresh = true}) =>
+      LocalStorageGate.exclusive(() async {
+        if (!fresh &&
+            _revision == LocalStorageGate.revision &&
+            _snapshot != null) {
+          return _snapshot!;
+        }
+        final result = await _read();
+        _revision = LocalStorageGate.revision;
+        return _snapshot = result;
+      });
   Future<Map<String, Object?>> _read() async {
     final all = <String, String>{};
     final profileData = await storage.read(key: 'iptv_profiles');
@@ -49,11 +71,13 @@ class LocalSyncAdapter {
           retryable: true,
         );
       }
-      for (final section in {...scalarSections, ...jsonSections}) {
-        final key = '$section:$id';
-        final value = await storage.read(key: key);
-        if (value != null) all[key] = value;
-      }
+      await Future.wait(
+        {...scalarSections, ...jsonSections}.map((section) async {
+          final key = '$section:$id';
+          final value = await storage.read(key: key);
+          if (value != null) all[key] = value;
+        }),
+      );
     }
     for (final key in scalarKeys) {
       final value = await storage.read(key: key);
@@ -65,12 +89,16 @@ class LocalSyncAdapter {
     for (final entry in all.entries) {
       if (!allowed(entry.key)) continue;
       if (entry.key.contains(':') &&
-          !ids.contains(entry.key.substring(entry.key.indexOf(':') + 1))) {
+          !ids.contains(entry.key.substring(entry.key.lastIndexOf(':') + 1))) {
         continue;
       }
       result[entry.key] = scalar(entry.key)
           ? entry.value
           : jsonDecode(entry.value);
+      if (entry.key.startsWith('trailer_reminders:') &&
+          result[entry.key] is List) {
+        result[entry.key] = {'items': result[entry.key]};
+      }
       if (entry.key.startsWith('playback_settings:')) {
         final values = result[entry.key] as Map;
         final portable = {
@@ -159,6 +187,7 @@ class LocalSyncAdapter {
         }
         final profile = AccountProfile.fromJson(Map<String, dynamic>.from(row));
         if (profile.id.isEmpty ||
+            profile.id.contains(':') ||
             profile.id.length > 2048 ||
             !ids.add(profile.id) ||
             profile.config.profileId != profile.id ||
@@ -192,6 +221,21 @@ class LocalSyncAdapter {
           }
         }
 
+        if (kind == 'continue_watching_hidden') {
+          strings(e.value);
+          continue;
+        }
+        if (kind == 'recent_live_channels' || kind == 'last_live_channel') {
+          for (final item
+              in kind == 'recent_live_channels' ? e.value as List : [e.value]) {
+            if (item is! Map ||
+                item['id'] is! String ||
+                item['name'] is! String) {
+              throw const FormatException();
+            }
+          }
+          continue;
+        }
         if (kind == 'live_favourite_groups') {
           final value = e.value as Map;
           final groups = value['groups'] as List;
@@ -207,6 +251,21 @@ class LocalSyncAdapter {
           }
           if ((value['general'] as Map? ?? {}).values.any((v) => v is! bool)) {
             throw const FormatException();
+          }
+        }
+        if (kind == 'trailer_reminders') {
+          final value = e.value as Map;
+          for (final item in value['items'] as List) {
+            if (item['id'] is! int || item['title'] is! String) {
+              throw const FormatException();
+            }
+          }
+          for (final notice in value['notices'] as List? ?? []) {
+            if (notice['event'] is! String ||
+                notice['movie'] is! Map ||
+                notice['read'] is! bool) {
+              throw const FormatException();
+            }
           }
         }
         if (kind == 'category_locks') {
@@ -317,9 +376,18 @@ class LocalSyncAdapter {
   Future<void> recover() async {
     final raw = await storage.read(key: transactionKey);
     if (raw == null) return;
+    _snapshot = null;
     final previous = Map<String, dynamic>.from(jsonDecode(raw));
+    if (previous.containsKey('_commit')) {
+      final marker = previous.remove('_commit');
+      final state = await storage.read(key: 'cloud_sync_state_v1');
+      if (state != null && jsonDecode(state)['transaction'] == marker) {
+        await storage.delete(key: transactionKey);
+        return;
+      }
+    }
     for (final e in previous.entries) {
-      if (!allowed(e.key)) {
+      if (!allowed(e.key) && e.key != 'browsing_mode') {
         throw const SyncException('Local recovery data is invalid.');
       }
       if (e.value == null) {
@@ -333,10 +401,15 @@ class LocalSyncAdapter {
 
   Future<bool> apply(
     Map<String, Object?> next,
-    Map<String, Object?> expected,
-  ) => LocalStorageGate.exclusive(() async {
+    Map<String, Object?> expected, {
+    bool snapshot = false,
+    String? transaction,
+    Future<void> Function()? commit,
+  }) => LocalStorageGate.exclusive(() async {
     validate(next);
-    if (canonical(await _read()) != canonical(expected)) {
+    if ((!identical(_snapshot, expected) ||
+            _revision != LocalStorageGate.revision) &&
+        canonical(await _read()) != canonical(expected)) {
       throw const SyncException(
         'Local data changed while syncing. Retry to merge the new changes.',
         retryable: true,
@@ -346,13 +419,23 @@ class LocalSyncAdapter {
     final changed = keys
         .where((k) => canonical(expected[k]) != canonical(next[k]))
         .toList();
-    if (changed.isEmpty) return false;
+    changedKeys = changed.toSet();
+    if (changed.isEmpty) {
+      await commit?.call();
+      return false;
+    }
     final before = <String, String?>{};
     for (final key in changed) {
       before[key] = await storage.read(key: key);
     }
-    await storage.write(key: recoveryKey, value: jsonEncode(before));
-    await storage.write(key: transactionKey, value: jsonEncode(before));
+    if (snapshot) {
+      await storage.write(key: recoveryKey, value: jsonEncode(expected));
+    }
+    _snapshot = null;
+    await storage.write(
+      key: transactionKey,
+      value: jsonEncode({...before, '_commit': ?transaction}),
+    );
     try {
       for (final key in changed) {
         if (key.startsWith('playback_settings:')) {
@@ -375,8 +458,8 @@ class LocalSyncAdapter {
           );
         }
       }
+      await commit?.call();
       await storage.delete(key: transactionKey);
-      LocalStorageGate.restored(changed);
       return true;
     } catch (_) {
       await recover();

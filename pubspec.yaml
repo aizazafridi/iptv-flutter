@@ -11,11 +11,15 @@ dependencies:
   media_kit: ^1.2.6
   media_kit_video: ^2.0.1
   media_kit_libs_video: ^1.0.7
+  package_info_plus: ^10.2.2
   path_provider: ^2.1.6
   ffmpeg_kit_flutter_new_https: ^2.6.7
   cached_network_image: ^4.0.5
   flutter_cache_manager: ^3.4.5
   crypto: ^3.0.7
+  cryptography: ^2.9.0
+  uuid: ^4.5.3
+  connectivity_plus: ^7.3.2
   http: ^1.6.0
   url_launcher: ^6.3.3
   flutter_inappwebview: ^6.1.5

@@ -1,3 +1,4 @@
+import 'cloud_sync_settings.dart';
 import 'dart:async';
 import '../application/category_locks.dart';
 import '../data/locked_provider.dart';
@@ -43,6 +44,13 @@ class _HomeScreenState extends State<HomeScreen> {
     final locks = CategoryLocks(profile.id);
     await locks.load();
     if (!mounted) return false;
+    if (!locks.hasPassword && (locks.profilePinRequired || locks.kidsProfile)) {
+      final pin = await showDialog<String>(
+        context: context,
+        builder: (_) => LockPasswordDialog(locks: locks, setting: true),
+      );
+      return mounted && pin != null && locks.check(pin);
+    }
     if (!locks.profilePinRequired && !(managing && locks.hasPassword)) {
       return true;
     }
@@ -56,6 +64,10 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> selectProfile(AccountProfile profile) async {
     if (selectingProfile != null || widget.session.loading) return;
     if (!await verifyProfile(profile) || !mounted) return;
+    if (profile.config.server.isEmpty) {
+      await editSavedProfile(profile, verified: true);
+      return;
+    }
     setState(() => selectingProfile = profile);
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return;
@@ -303,6 +315,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       switchUser: switchUser,
                       addAccount: addAccount,
                       editAccount: editAccount,
+                      editProfile: editSavedProfile,
                     ),
                   ),
                 ),
@@ -462,6 +475,24 @@ class _HomeScreenState extends State<HomeScreen> {
     profiles: widget.session.profiles,
     lastProfileId: widget.session.lastProfileId,
     error: widget.session.error,
+    onRestore:
+        Theme.of(context).platform == TargetPlatform.android &&
+            widget.session.profiles.isEmpty
+        ? () => Navigator.push(
+            context,
+            MaterialPageRoute<void>(
+              builder: (_) => Scaffold(
+                appBar: AppBar(title: const Text('Cloud Sync')),
+                body: SafeArea(
+                  child: ListView(
+                    padding: const EdgeInsets.all(20),
+                    children: const [CloudSyncSettings()],
+                  ),
+                ),
+              ),
+            ),
+          )
+        : null,
     onSelect: selectProfile,
     onManage: manageProfile,
     onAdd: () => addAccount(fromStartup: true),
@@ -863,6 +894,7 @@ class _HomeScreenState extends State<HomeScreen> {
           switchUser: switchUser,
           addAccount: addAccount,
           editAccount: editAccount,
+          editProfile: editSavedProfile,
         ),
       ),
     ),

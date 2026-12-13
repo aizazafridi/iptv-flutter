@@ -1,3 +1,4 @@
+import '../data/app_storage.dart';
 import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../playback/subtitle_customization.dart';
@@ -7,10 +8,7 @@ class SubtitlePreferences {
   final String? scope;
   String get appearanceKey =>
       scope == null ? 'subtitle_appearance' : 'subtitle_appearance:$scope';
-  const SubtitlePreferences({
-    this.storage = const FlutterSecureStorage(),
-    this.scope,
-  });
+  const SubtitlePreferences({this.storage = const AppStorage(), this.scope});
   Future<Map<String, dynamic>?> loadChoice(String scope) async {
     try {
       final saved = await storage.read(key: 'subtitle_choice:$scope');

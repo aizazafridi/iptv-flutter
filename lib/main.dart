@@ -1,3 +1,5 @@
+import 'cloud/cloud_sync.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'presentation/companion_route_observer.dart';
 import 'data/artwork_repository.dart';
 import 'application/browsing_mode.dart';
@@ -23,6 +25,13 @@ Future<void> main() async {
   });
   FocusManager.instance.highlightStrategy =
       FocusHighlightStrategy.alwaysTraditional;
+  if (defaultTargetPlatform == TargetPlatform.android) {
+    try {
+      await CloudSync.instance.local.recover();
+    } catch (_) {
+      /* Initialization reports recovery errors. */
+    }
+  }
   await BrowsingModeSettings.instance.load();
   runApp(const StreamlaneApp());
 }
@@ -44,7 +53,18 @@ class _StreamlaneAppState extends State<StreamlaneApp> {
   @override
   void initState() {
     super.initState();
-    session.initialize();
+    session.initialize().then((_) {
+      if (!mounted || defaultTargetPlatform != TargetPlatform.android) return;
+      final sync = CloudSync.instance;
+      sync.enableJobs();
+      sync.onApplied = () => session.reloadSyncedData(sync.local.changedKeys);
+      sync.observeNetwork(
+        Connectivity().onConnectivityChanged.map(
+          (networks) => networks.any((n) => n != ConnectivityResult.none),
+        ),
+      );
+      sync.initialize();
+    });
   }
 
   @override

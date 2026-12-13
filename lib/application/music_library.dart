@@ -1,3 +1,4 @@
+import '../data/app_storage.dart';
 import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../data/music_repository.dart';
@@ -5,7 +6,7 @@ import '../data/music_repository.dart';
 class MusicLibrary {
   final String scope;
   final FlutterSecureStorage storage;
-  MusicLibrary(this.scope, {this.storage = const FlutterSecureStorage()});
+  MusicLibrary(this.scope, {this.storage = const AppStorage()});
   List<MusicVideo> favorites = [], recent = [];
   Map<String, String> channels = {};
   String region = 'CA';

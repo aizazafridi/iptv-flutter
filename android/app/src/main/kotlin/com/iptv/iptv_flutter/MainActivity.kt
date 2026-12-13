@@ -32,8 +32,14 @@ class MainActivity : FlutterActivity() {
             }
         }
     }
+    private var driveAuthorization: DriveAuthorization? = null
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        if (driveAuthorization?.handle(requestCode, data) != true) super.onActivityResult(requestCode, resultCode, data)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        driveAuthorization = DriveAuthorization(this, flutterEngine.dartExecutor.binaryMessenger)
         multiViewChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "streamora/multiview")
         multiViewChannel?.setMethodCallHandler { call, result ->
             when (call.method) {

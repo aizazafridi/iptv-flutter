@@ -1,3 +1,4 @@
+import '../data/app_storage.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -20,7 +21,7 @@ class CategoryLocks extends ChangeNotifier {
 
   final String scope;
   final FlutterSecureStorage storage;
-  CategoryLocks(this.scope, {this.storage = const FlutterSecureStorage()});
+  CategoryLocks(this.scope, {this.storage = const AppStorage()});
   String _password = '';
   bool kidsProfile = false, profilePinRequired = false;
   Set<String> allowedKidsCategories = {};
@@ -80,6 +81,23 @@ class CategoryLocks extends ChangeNotifier {
       ? _hidden.any((value) => value.endsWith(':__streamora_recordings__'))
       : _hidden.contains(key(category));
   final Set<String> _unlocked = {};
+  Future<void> reload() async {
+    await _loading;
+    _password = '';
+    kidsProfile = false;
+    profilePinRequired = false;
+    allowedKidsCategories = {};
+    _locked = {};
+    _titles = {};
+    _hidden = {};
+    _hiddenTitles = {};
+    _unlocked.clear();
+    _unlockedTitles.clear();
+    _loading = null;
+    await load();
+    notifyListeners();
+  }
+
   Future<void>? _loading;
   bool get hasPassword => _password.isNotEmpty;
   String key(Category category) =>

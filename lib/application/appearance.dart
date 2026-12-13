@@ -1,3 +1,4 @@
+import '../data/app_storage.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../domain/models.dart';
@@ -13,7 +14,7 @@ class AppAppearance extends ChangeNotifier {
     'Light': Color(0xfff3f2f7),
   };
   final FlutterSecureStorage storage;
-  AppAppearance({this.storage = const FlutterSecureStorage()});
+  AppAppearance({this.storage = const AppStorage()});
   String selected = 'Midnight';
   final Set<ContentType> cardViews = {};
   bool usesCards(ContentType type) => cardViews.contains(type);

@@ -36,14 +36,11 @@ class SyncCrypto {
   });
   static const aad = 'Streamora:sync:1:AES-256-GCM:PBKDF2-SHA256:600000';
   Future<String> encrypt(Map<String, dynamic> document) async {
-    final plain = utf8.encode(jsonEncode(document));
-    if (plain.length > maxBytes * 3 ~/ 4 - 1024) {
-      throw const SyncException(
-        'This sync batch is too large. No cloud data was changed.',
-      );
-    }
     final key = await _key(salt);
-    final encrypted = await _encryptInWorker(plain, await key.extractBytes());
+    final encrypted = await _encryptInWorker(
+      document,
+      await key.extractBytes(),
+    );
     return jsonEncode({
       'schemaVersion': 1,
       'application': 'Streamora',
@@ -98,19 +95,27 @@ class SyncCrypto {
   }
 }
 
-Future<Map<String, String>> _encryptInWorker(List<int> plain, List<int> key) =>
-    Isolate.run(() async {
-      final box = await AesGcm.with256bits().encrypt(
-        plain,
-        secretKey: SecretKey(key),
-        aad: utf8.encode(SyncCrypto.aad),
-      );
-      return {
-        'nonce': base64Encode(box.nonce),
-        'tag': base64Encode(box.mac.bytes),
-        'ciphertext': base64Encode(box.cipherText),
-      };
-    });
+Future<Map<String, String>> _encryptInWorker(
+  Map<String, dynamic> document,
+  List<int> key,
+) => Isolate.run(() async {
+  final plain = utf8.encode(jsonEncode(document));
+  if (plain.length > SyncCrypto.maxBytes * 3 ~/ 4 - 1024) {
+    throw const SyncException(
+      'A change set is too large. No manifest was published.',
+    );
+  }
+  final box = await AesGcm.with256bits().encrypt(
+    plain,
+    secretKey: SecretKey(key),
+    aad: utf8.encode(SyncCrypto.aad),
+  );
+  return {
+    'nonce': base64Encode(box.nonce),
+    'tag': base64Encode(box.mac.bytes),
+    'ciphertext': base64Encode(box.cipherText),
+  };
+});
 
 Future<Map<String, dynamic>> _decryptInWorker(
   List<int> cipher,

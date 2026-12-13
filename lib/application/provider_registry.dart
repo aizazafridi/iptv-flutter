@@ -27,6 +27,19 @@ class ProviderRegistry {
     _labels[id] = label;
   }
 
+  Future<void> refreshSyncedHistory(Set<String> keys) async {
+    for (final entry in _histories.entries.toList()) {
+      if ([
+        'watch_history',
+        'resume_positions',
+        'completed_episodes',
+        'continue_watching_hidden',
+      ].any((section) => keys.contains('$section:${entry.key}'))) {
+        await entry.value.reload();
+      }
+    }
+  }
+
   IptvProvider create(ProviderConfig config) {
     final builder = _builders[config.providerId];
     if (builder == null) {

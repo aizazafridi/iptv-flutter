@@ -1,5 +1,6 @@
+import '../data/app_storage.dart';
 import 'dart:convert';
-import 'dart:math';
+import 'package:uuid/uuid.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../domain/iptv_provider.dart';
@@ -23,10 +24,7 @@ class LiveFavouriteGroups extends ChangeNotifier {
   String selectedGroup = all;
   final String scope;
   final FlutterSecureStorage storage;
-  LiveFavouriteGroups(
-    this.scope, {
-    this.storage = const FlutterSecureStorage(),
-  });
+  LiveFavouriteGroups(this.scope, {this.storage = const AppStorage()});
   List<LiveFavouriteGroup> _groups = [];
   Map<String, List<String>> _orders = {};
   Map<String, bool> _general = {};
@@ -49,6 +47,15 @@ class LiveFavouriteGroups extends ChangeNotifier {
     await storage.delete(key: transactionKey);
   }();
   List<LiveFavouriteGroup> get groups => List.unmodifiable(_groups);
+  Future<void> reload() async {
+    await _loading;
+    await _writes;
+    _restore({});
+    _loading = null;
+    await load();
+    notifyListeners();
+  }
+
   Future<void>? _loading;
   Future<void> _writes = Future.value();
   String get key => 'live_favourite_groups:$scope';
@@ -150,8 +157,7 @@ class LiveFavouriteGroups extends ChangeNotifier {
       id == all || id == ungrouped || _groups.any((group) => group.id == id);
   Future<String> create(String input) => _change(() {
     final name = _name(input);
-    final id =
-        '${DateTime.now().microsecondsSinceEpoch}_${Random.secure().nextInt(1 << 30)}';
+    final id = const Uuid().v4();
     _groups = [..._groups, LiveFavouriteGroup(id, name, const [])];
     return id;
   });

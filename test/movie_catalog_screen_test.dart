@@ -56,6 +56,17 @@ class MovieProvider extends CatalogProvider {
   }
 }
 
+// Deliberately return the oldest titles first to exercise grid ordering.
+mixin OldestFirst on CatalogProvider {
+  @override
+  Future<List<ContentItem>> getItems(Category category) async =>
+      (await super.getItems(category)).reversed.toList();
+}
+
+class OldestFirstMovies extends MovieProvider with OldestFirst {}
+
+class OldestFirstSeries extends CatalogProvider with OldestFirst {}
+
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   for (final type in [ContentType.movies, ContentType.series]) {
@@ -74,8 +85,8 @@ void main() {
                 body: SeriesCatalogScreen(
                   key: key,
                   provider: type == ContentType.movies
-                      ? MovieProvider()
-                      : CatalogProvider(),
+                      ? OldestFirstMovies()
+                      : OldestFirstSeries(),
                   type: type,
                   onNavigation: () {},
                   onSettings: () {},
