@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -7,7 +8,6 @@ import '../application/radio_playback_service.dart';
 import '../data/radio_repository.dart';
 import 'shared_artwork_image.dart';
 
-const _radioAccent = Color(0xff64b5f6);
 const _categories = [
   'All Radio',
   'Pakistan',
@@ -329,13 +329,11 @@ class RadioScreenState extends State<RadioScreen> {
                     ],
                     child: Chip(
                       avatar: const Icon(Icons.public, size: 17),
-                      label: Text(
-                        switch (internationalCode) {
-                          'GB' => 'United Kingdom',
-                          'US' => 'United States',
-                          _ => 'Canada',
-                        },
-                      ),
+                      label: Text(switch (internationalCode) {
+                        'GB' => 'United Kingdom',
+                        'US' => 'United States',
+                        _ => 'Canada',
+                      }),
                     ),
                   ),
                 ],
@@ -396,9 +394,9 @@ class RadioScreenState extends State<RadioScreen> {
                             title: Text(station.name),
                             subtitle: Text(station.subtitle),
                             trailing: library.liked(station)
-                                ? const Icon(
+                                ? Icon(
                                     Icons.favorite,
-                                    color: _radioAccent,
+                                    color: context.skin.accent,
                                   )
                                 : null,
                             onTap: () => play(station),
@@ -469,21 +467,23 @@ class _StationCardState extends State<_StationCard> {
   bool focused = false;
   @override
   Widget build(BuildContext context) => AnimatedScale(
-    scale: focused ? 1.025 : 1,
-    duration: const Duration(milliseconds: 120),
+    scale: focused ? context.skin.zoom(1.025) : 1,
+    duration: context.skin.motion(120),
     child: Material(
-      color: const Color(0xff1c2635),
-      borderRadius: BorderRadius.circular(12),
+      color: context.skin.panel(0xff1c2635),
+      borderRadius: BorderRadius.circular(context.skin.radius(12)),
       child: InkWell(
         focusNode: widget.focusNode,
         onFocusChange: (value) => setState(() => focused = value),
         onTap: widget.onTap,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(context.skin.radius(12)),
         child: Container(
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(context.skin.radius(12)),
             border: Border.all(
-              color: focused ? _radioAccent : Colors.white12,
+              color: focused
+                  ? context.skin.accent
+                  : context.skin.ink(Colors.white12),
               width: focused ? 2 : 1,
             ),
           ),
@@ -491,20 +491,20 @@ class _StationCardState extends State<_StationCard> {
           child: Row(
             children: [
               ClipRRect(
-                borderRadius: BorderRadius.circular(9),
+                borderRadius: BorderRadius.circular(context.skin.radius(9)),
                 child: SizedBox(
                   width: 82,
                   height: 82,
                   child: widget.station.logoUrl == null
-                      ? const ColoredBox(
-                          color: Color(0xff111925),
+                      ? ColoredBox(
+                          color: context.skin.canvas(0xff111925),
                           child: Icon(Icons.radio, size: 38),
                         )
                       : SharedArtworkImage(
                           imageUrl: widget.station.logoUrl!,
                           fit: BoxFit.contain,
-                          errorWidget: (_, _, _) => const ColoredBox(
-                            color: Color(0xff111925),
+                          errorWidget: (_, _, _) => ColoredBox(
+                            color: context.skin.canvas(0xff111925),
                             child: Icon(Icons.radio, size: 38),
                           ),
                         ),
@@ -527,19 +527,19 @@ class _StationCardState extends State<_StationCard> {
                       widget.station.subtitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
-                        color: Colors.white60,
+                        color: context.skin.ink(Colors.white60),
                       ),
                     ),
                     const SizedBox(height: 5),
                     Row(
                       children: [
                         if (widget.playing)
-                          const Icon(
+                          Icon(
                             Icons.graphic_eq,
                             size: 17,
-                            color: _radioAccent,
+                            color: context.skin.accent,
                           ),
                         const Spacer(),
                         IconButton(
@@ -551,8 +551,8 @@ class _StationCardState extends State<_StationCard> {
                                 ? Icons.favorite
                                 : Icons.favorite_border,
                             color: widget.favorite
-                                ? _radioAccent
-                                : Colors.white60,
+                                ? context.skin.accent
+                                : context.skin.ink(Colors.white60),
                           ),
                         ),
                       ],
@@ -588,13 +588,13 @@ class _NowPlayingBanner extends StatelessWidget {
     final service = RadioPlaybackService.instance;
     final station = service.station!;
     return Material(
-      color: const Color(0xff18283c),
-      borderRadius: BorderRadius.circular(12),
+      color: context.skin.panel(0xff18283c),
+      borderRadius: BorderRadius.circular(context.skin.radius(12)),
       child: ListTile(
         onTap: onOpen,
-        leading: const CircleAvatar(
-          backgroundColor: Color(0xff293b52),
-          child: Icon(Icons.radio, color: _radioAccent),
+        leading: CircleAvatar(
+          backgroundColor: context.skin.active(const Color(0xff293b52)),
+          child: Icon(Icons.radio, color: context.skin.accent),
         ),
         title: Text(station.name, maxLines: 1, overflow: TextOverflow.ellipsis),
         subtitle: Text(radioStateLabel(service.state)),
@@ -630,9 +630,12 @@ Future<void> showRadioPlayer(BuildContext context, RadioLibrary library) async {
             width: 580,
             child: DecoratedBox(
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
-                gradient: const LinearGradient(
-                  colors: [Color(0xff213752), Color(0xff101721)],
+                borderRadius: BorderRadius.circular(context.skin.radius(14)),
+                gradient: LinearGradient(
+                  colors: [
+                    context.skin.active(const Color(0xff213752)),
+                    context.skin.canvas(0xff101721),
+                  ],
                 ),
               ),
               child: Padding(
@@ -640,7 +643,7 @@ Future<void> showRadioPlayer(BuildContext context, RadioLibrary library) async {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.radio, size: 64, color: _radioAccent),
+                    Icon(Icons.radio, size: 64, color: context.skin.accent),
                     const SizedBox(height: 12),
                     Text(
                       station.name,
@@ -653,13 +656,15 @@ Future<void> showRadioPlayer(BuildContext context, RadioLibrary library) async {
                     const SizedBox(height: 6),
                     Text(
                       station.subtitle,
-                      style: const TextStyle(color: Colors.white70),
+                      style: TextStyle(color: context.skin.secondaryText),
                     ),
                     const SizedBox(height: 10),
                     Text(
                       radioStateLabel(service.state),
                       style: TextStyle(
-                        color: service.playing ? _radioAccent : Colors.white70,
+                        color: service.playing
+                            ? context.skin.accent
+                            : context.skin.secondaryText,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -764,8 +769,8 @@ class RadioMiniPlayer extends StatelessWidget {
           bottom: 10,
           child: Material(
             elevation: 12,
-            color: const Color(0xff172437),
-            borderRadius: BorderRadius.circular(12),
+            color: context.skin.panel(0xff172437),
+            borderRadius: BorderRadius.circular(context.skin.radius(12)),
             child: SizedBox(
               height: 66,
               child: ListTile(
@@ -774,9 +779,9 @@ class RadioMiniPlayer extends StatelessWidget {
                   await library.load();
                   if (context.mounted) await showRadioPlayer(context, library);
                 },
-                leading: const CircleAvatar(
-                  backgroundColor: Color(0xff283b53),
-                  child: Icon(Icons.radio, color: _radioAccent),
+                leading: CircleAvatar(
+                  backgroundColor: context.skin.active(const Color(0xff283b53)),
+                  child: Icon(Icons.radio, color: context.skin.accent),
                 ),
                 title: Text(
                   station.name,

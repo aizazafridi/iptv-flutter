@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../domain/models.dart';
@@ -52,14 +53,14 @@ class _LiveNowPlayingState extends State<LiveNowPlaying> {
       padding: const EdgeInsets.only(top: 6),
       child: Row(
         children: [
-          const Icon(Icons.live_tv, size: 16, color: Colors.white70),
+          Icon(Icons.live_tv, size: 16, color: context.skin.secondaryText),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               'Now: ${current.title}  (${time(current.start)} - ${time(current.end)})',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12, color: Colors.white70),
+              style: TextStyle(fontSize: 12, color: context.skin.secondaryText),
             ),
           ),
         ],

@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'package:flutter/material.dart';
 import '../domain/models.dart';
 
@@ -17,7 +18,7 @@ class _CatchUpPanelState extends State<CatchUpPanel> {
   late Future<List<EpgProgramme>> programmes = widget.load();
   @override
   Widget build(BuildContext context) => Dialog(
-    backgroundColor: const Color(0xED151515),
+    backgroundColor: context.skin.panel(0xed151515),
     alignment: Alignment.centerLeft,
     child: SizedBox(
       width: 420,

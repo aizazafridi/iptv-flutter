@@ -37,6 +37,7 @@ class _HomeScreenState extends State<HomeScreen> {
   final profileKeys = <String, GlobalKey>{};
   final loadingKey = GlobalKey<ProfileLoadingState>();
   AccountProfile? selectingProfile;
+  DashboardStartup? dashboardStartup;
   Future<bool> verifyProfile(
     AccountProfile profile, {
     bool managing = false,
@@ -68,12 +69,17 @@ class _HomeScreenState extends State<HomeScreen> {
       await editSavedProfile(profile, verified: true);
       return;
     }
+    final startup = dashboardStartup = DashboardStartup();
     setState(() => selectingProfile = profile);
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return;
     await widget.session.selectProfile(profile);
     if (!mounted) return;
-    if (widget.session.error == null) await loadingKey.currentState?.finish();
+    if (widget.session.error == null) {
+      await loadingKey.currentState?.finish();
+      if (mounted) await startup.finish();
+    }
+    dashboardStartup = null;
     if (mounted) setState(() => selectingProfile = null);
   }
 
@@ -289,9 +295,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final session = widget.session;
     return [
       if (!widget.addAccountOnly) const SystemClock(),
-      if (!widget.addAccountOnly &&
-          session.account != null &&
-          selectingProfile == null)
+      if (!widget.addAccountOnly && session.account != null)
         IconButton(
           tooltip: 'Switch account',
           iconSize: 32,
@@ -320,9 +324,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
         ),
-      if (!widget.addAccountOnly &&
-          session.activeProfile != null &&
-          selectingProfile == null)
+      if (!widget.addAccountOnly && session.activeProfile != null)
         PopupMenuButton<String>(
           tooltip: 'Current account',
           iconSize: 44,
@@ -395,32 +397,62 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 actions: accountActions(),
               ),
-        body: SizedBox.expand(
-          key: bodyKey,
-          child: selectingProfile != null
-              ? ProfileLoading(
-                  key: loadingKey,
-                  profile: selectingProfile!,
-                  origin: Offset.zero,
-                  progress: session.loadingProgress ?? 0,
-                  profileLoaded: session.profileLoaded,
-                  historyLoaded: session.historyLoaded,
-                  contentPrepared: session.contentPrepared,
-                )
-              : session.loading
-              ? EmptyLoading(
-                  message: session.loadingMessage,
-                  progress: session.loadingProgress,
-                )
-              : widget.addAccountOnly
-              ? login()
-              : session.account == null
-              ? profilePicker()
-              : dashboard(),
-        ),
+        body: SizedBox.expand(key: bodyKey, child: homeBody(session)),
       );
     },
   );
+  Widget homeBody(Session session) {
+    final preparing = selectingProfile != null || session.loading;
+    final loading = selectingProfile != null
+        ? ProfileLoading(
+            key: loadingKey,
+            profile: selectingProfile!,
+            origin: Offset.zero,
+            progress: session.loadingProgress ?? 0,
+            profileLoaded: session.profileLoaded,
+            historyLoaded: session.historyLoaded,
+            contentPrepared: session.contentPrepared,
+          )
+        : EmptyLoading(
+            message: session.loadingMessage,
+            progress: session.loadingProgress,
+          );
+
+    // Mount the real dashboard once the authenticated profile and history
+    // are available. Its rows, artwork and guides can finish while the
+    // catalogues load. Keep the same elements and image streams on reveal.
+    final ready =
+        !widget.addAccountOnly &&
+        session.account != null &&
+        session.provider != null &&
+        (!preparing || (session.profileLoaded && session.historyLoaded));
+    if (!ready && !preparing) {
+      return widget.addAccountOnly ? login() : profilePicker();
+    }
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (ready)
+          ExcludeFocus(
+            excluding: preparing,
+            child: IgnorePointer(
+              ignoring: preparing,
+              child: ExcludeSemantics(
+                excluding: preparing,
+                child: RepaintBoundary(child: dashboard(preparing: preparing)),
+              ),
+            ),
+          ),
+        if (preparing)
+          ColoredBox(
+            key: const ValueKey('profile-loading-cover'),
+            color: Theme.of(context).scaffoldBackgroundColor.withAlpha(255),
+            child: loading,
+          ),
+      ],
+    );
+  }
+
   Future<void> manageProfile(AccountProfile profile) async {
     if (!await verifyProfile(profile, managing: true) || !mounted) return;
     final action = await showDialog<String>(
@@ -881,8 +913,10 @@ class _HomeScreenState extends State<HomeScreen> {
     },
   );
 
-  Widget dashboard() => StreamoraDashboard(
-    key: ValueKey(widget.session.activeProfile?.id ?? widget.session.provider),
+  Widget dashboard({required bool preparing}) => StreamoraDashboard(
+    key: ObjectKey(widget.session.provider),
+    preparing: preparing,
+    startup: dashboardStartup,
     session: widget.session,
     appearance: widget.appearance,
     headerActions: accountActions(),

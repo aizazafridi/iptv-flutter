@@ -1,13 +1,16 @@
+import 'stremora_theme.dart';
 import 'package:flutter/material.dart';
 import '../application/trailer_reminders.dart';
 import '../domain/trailer_movie.dart';
 
-ButtonStyle reminderButtonStyle() => TextButton.styleFrom(
-  foregroundColor: Colors.white,
-  backgroundColor: const Color(0xb32a2e36),
+ButtonStyle reminderButtonStyle(BuildContext context) => TextButton.styleFrom(
+  foregroundColor: context.skin.text,
+  backgroundColor: context.skin.raised(0xb32a2e36),
   minimumSize: const Size(0, 42),
   padding: const EdgeInsets.symmetric(horizontal: 16),
-  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+  shape: RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(context.skin.radius(7)),
+  ),
 );
 
 Future<void> editTrailerReminder(

@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'live_favourite_dialogs.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -196,19 +197,23 @@ class _LiveTvControlsState extends State<LiveTvControls> {
           iconSize: const WidgetStatePropertyAll(20),
           foregroundColor: WidgetStateProperty.resolveWith(
             (states) => states.contains(WidgetState.disabled)
-                ? Colors.white30
+                ? context.skin.ink(Colors.white30)
                 : states.contains(WidgetState.focused)
-                ? const Color(0xff151c26)
-                : const Color(0xffd5dde8),
+                ? context.skin.panel(0xff151c26)
+                : context.skin.dim(0xffd5dde8),
           ),
           backgroundColor: WidgetStateProperty.resolveWith(
             (states) => states.contains(WidgetState.focused)
-                ? const Color(0xffe9eff6)
-                : const Color(0xff252f3b),
+                ? context.skin.dim(0xffe9eff6)
+                : context.skin.raised(0xff252f3b),
           ),
-          overlayColor: const WidgetStatePropertyAll(Colors.white12),
+          overlayColor: WidgetStatePropertyAll(
+            context.skin.ink(Colors.white12),
+          ),
           shape: WidgetStatePropertyAll(
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(context.skin.radius(10)),
+            ),
           ),
         ),
         onPressed: onTap == null
@@ -348,11 +353,15 @@ class _LiveTvControlsState extends State<LiveTvControls> {
       onPointerMove: (_) => widget.onActivity(),
       child: Container(
         padding: const EdgeInsets.fromLTRB(24, 30, 24, 16),
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [Colors.transparent, Color(0xe6000000), Colors.black],
+            colors: [
+              Colors.transparent,
+              context.skin.canvas(0xe6000000),
+              context.skin.canvas(0xff000000),
+            ],
           ),
         ),
         child: Column(
@@ -386,10 +395,10 @@ class _LiveTvControlsState extends State<LiveTvControls> {
                         current?.title ?? widget.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 22,
                           fontWeight: FontWeight.w600,
-                          color: Colors.white,
+                          color: context.skin.text,
                         ),
                       ),
                       const SizedBox(height: 5),
@@ -399,9 +408,9 @@ class _LiveTvControlsState extends State<LiveTvControls> {
                             : '${time(current.start)} - ${time(current.end)}   ${current.end.difference(now).inMinutes + 1} min left   ${widget.title}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
-                          color: Colors.white70,
+                          color: context.skin.secondaryText,
                         ),
                       ),
                       if (current?.description.isNotEmpty == true)
@@ -409,9 +418,9 @@ class _LiveTvControlsState extends State<LiveTvControls> {
                           current!.description,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
-                            color: Colors.white60,
+                            color: context.skin.ink(Colors.white60),
                           ),
                         ),
                       if (next != null)
@@ -419,9 +428,9 @@ class _LiveTvControlsState extends State<LiveTvControls> {
                           'Next  ${time(next.start)} - ${time(next.end)}   ${next.title}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
-                            color: Colors.white60,
+                            color: context.skin.ink(Colors.white60),
                           ),
                         ),
                     ],
@@ -433,8 +442,8 @@ class _LiveTvControlsState extends State<LiveTvControls> {
             LinearProgressIndicator(
               value: progress ?? 0,
               minHeight: 3,
-              color: const Color(0xff64b5f6),
-              backgroundColor: Colors.white24,
+              color: context.skin.accent,
+              backgroundColor: context.skin.subtleBorder,
             ),
             const SizedBox(height: 12),
             const SizedBox(height: 7),
@@ -459,7 +468,7 @@ class _LiveTvControlsState extends State<LiveTvControls> {
                   ),
                   action(
                     widget.recording ? 'Stop recording' : 'Record',
-                    const Icon(Icons.radio_button_checked, color: Colors.white),
+                    Icon(Icons.radio_button_checked, color: context.skin.text),
                     widget.onRecord,
                   ),
                   action(
@@ -501,7 +510,7 @@ class _LiveTvControlsState extends State<LiveTvControls> {
                     favorite ? 'Remove from My list' : 'Add to My list',
                     Icon(
                       favorite ? Icons.check : Icons.add,
-                      color: Colors.white,
+                      color: context.skin.text,
                     ),
                     widget.provider != null && widget.channel != null
                         ? toggleFavorite
@@ -562,13 +571,18 @@ class _LiveTileState extends State<_LiveTile> {
   bool focused = false;
   @override
   Widget build(BuildContext context) => AnimatedContainer(
-    duration: const Duration(milliseconds: 150),
+    duration: context.skin.motion(150),
     curve: Curves.easeOut,
     decoration: BoxDecoration(
-      color: focused ? const Color(0xff3b536a) : const Color(0xff242c34),
-      borderRadius: BorderRadius.circular(5),
+      boxShadow: context.skin.shadow(focused),
+      color: focused
+          ? context.skin.active(const Color(0xff3b536a))
+          : context.skin.raised(0xff242c34),
+      borderRadius: BorderRadius.circular(context.skin.radius(5)),
       border: Border.all(
-        color: focused ? Colors.white : Colors.transparent,
+        color: focused
+            ? context.skin.highlight(Colors.white)
+            : Colors.transparent,
         width: 2,
       ),
     ),

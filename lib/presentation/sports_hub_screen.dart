@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'sports_event_details_layout.dart';
 import 'sports_match_graphics.dart';
 import 'package:flutter/services.dart';
@@ -21,7 +22,6 @@ import 'activation_text_field.dart';
 import 'shared_artwork_image.dart';
 import 'smooth_page_route.dart';
 
-const _blue = Color(0xff64b5f6);
 String sportsStatus(SportsEvent event, {bool liveFeed = false}) =>
     event.scoreUpdate != null
     ? (event.scoreUpdate!.fresh
@@ -499,7 +499,9 @@ class _SportsHubScreenState extends State<SportsHubScreen> {
     final lite = BrowsingModeSettings.instance.lite;
     return Stack(
       children: [
-        const Positioned.fill(child: ColoredBox(color: Color(0xff061321))),
+        Positioned.fill(
+          child: ColoredBox(color: context.skin.canvas(0xff061321)),
+        ),
         if (!lite)
           Positioned(
             top: 0,
@@ -514,14 +516,17 @@ class _SportsHubScreenState extends State<SportsHubScreen> {
               excludeFromSemantics: true,
             ),
           ),
-        const Positioned.fill(
+        Positioned.fill(
           child: IgnorePointer(
             child: DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [Color(0x48061321), Color(0xff061321)],
+                  colors: [
+                    context.skin.canvas(0x48061321),
+                    context.skin.canvas(0xff061321),
+                  ],
                   stops: [0, .42],
                 ),
               ),
@@ -537,9 +542,9 @@ class _SportsHubScreenState extends State<SportsHubScreen> {
               style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
             ),
             iconTheme: const IconThemeData(size: 19),
-            actionsIconTheme: const IconThemeData(
+            actionsIconTheme: IconThemeData(
               size: 19,
-              color: Color(0xffbdcce0),
+              color: context.skin.dim(0xffbdcce0),
             ),
             backgroundColor: Colors.transparent,
             actions: [
@@ -551,7 +556,10 @@ class _SportsHubScreenState extends State<SportsHubScreen> {
               IconButton(
                 tooltip: 'Following',
                 onPressed: showFollowed,
-                icon: const Icon(Icons.star_border_rounded, color: _blue),
+                icon: Icon(
+                  Icons.star_border_rounded,
+                  color: context.skin.accent,
+                ),
               ),
               IconButton(
                 tooltip: 'Refresh',
@@ -576,7 +584,7 @@ class _SportsHubScreenState extends State<SportsHubScreen> {
                         child: ListView(
                           scrollDirection: Axis.horizontal,
                           children: [
-                            sportsChip('All', sport == null, () {
+                            sportsChip(context, 'All', sport == null, () {
                               setState(() {
                                 sport = null;
                                 league = null;
@@ -585,6 +593,7 @@ class _SportsHubScreenState extends State<SportsHubScreen> {
                             }),
                             for (final name in sportFilters)
                               sportsChip(
+                                context,
                                 name == 'Soccer' ? 'Football' : name,
                                 sport == name,
                                 () {
@@ -610,11 +619,12 @@ class _SportsHubScreenState extends State<SportsHubScreen> {
                             'Results',
                             'My Teams',
                           ])
-                            sportsChip(tab, section == tab, () {
+                            sportsChip(context, tab, section == tab, () {
                               setState(() => section = tab);
                               unawaited(load());
                             }, pill: false),
                           sportsChip(
+                            context,
                             leagues
                                     .where((l) => l.id == league)
                                     .firstOrNull
@@ -656,17 +666,17 @@ class _SportsHubScreenState extends State<SportsHubScreen> {
                       if (scoreService.providerNotice != null)
                         Text(
                           scoreService.providerNotice!,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 10,
-                            color: Colors.white60,
+                            color: context.skin.ink(Colors.white60),
                           ),
                         ),
                       if (updated != null)
                         Text(
                           'Last checked ${sportsTime(updated)}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 10,
-                            color: Colors.white54,
+                            color: context.skin.mutedText,
                           ),
                         ),
                       if (loading)
@@ -793,12 +803,14 @@ class _SportsHubScreenState extends State<SportsHubScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Divider(color: Color(0xff344154)),
+                        Divider(
+                          color: context.skin.active(const Color(0xff344154)),
+                        ),
                         const SizedBox(height: 12),
                         Text(
                           api.attribution,
-                          style: const TextStyle(
-                            color: Colors.white54,
+                          style: TextStyle(
+                            color: context.skin.mutedText,
                             fontSize: 10,
                           ),
                         ),
@@ -848,20 +860,23 @@ class _SportsHubScreenState extends State<SportsHubScreen> {
   }
 }
 
-ButtonStyle sportsFocusStyle(ButtonStyle style) => style.copyWith(
-  side: WidgetStateProperty.resolveWith(
-    (states) => states.contains(WidgetState.focused)
-        ? const BorderSide(color: _blue, width: 2)
-        : style.side?.resolve(states) ??
-              const BorderSide(color: Colors.white24),
-  ),
-  overlayColor: WidgetStateProperty.resolveWith(
-    (states) =>
-        states.contains(WidgetState.focused) ? const Color(0x303F83BD) : null,
-  ),
-);
+ButtonStyle sportsFocusStyle(BuildContext context, ButtonStyle style) =>
+    style.copyWith(
+      side: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.focused)
+            ? BorderSide(color: context.skin.accent, width: 2)
+            : style.side?.resolve(states) ??
+                  BorderSide(color: context.skin.subtleBorder),
+      ),
+      overlayColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.focused)
+            ? context.skin.tint(0x303f83bd)
+            : null,
+      ),
+    );
 
 Widget sportsChip(
+  BuildContext context,
   String title,
   bool selected,
   VoidCallback onPressed, {
@@ -870,14 +885,17 @@ Widget sportsChip(
   padding: const EdgeInsets.only(right: 6),
   child: OutlinedButton(
     style: sportsFocusStyle(
+      context,
       OutlinedButton.styleFrom(
-        foregroundColor: Colors.white,
+        foregroundColor: context.skin.text,
         minimumSize: const Size(0, 32),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         visualDensity: VisualDensity.compact,
         backgroundColor: selected
-            ? (pill ? const Color(0xff396397) : const Color(0xff314b6a))
-            : const Color(0xff202c3e),
+            ? (pill
+                  ? context.skin.active(const Color(0xff396397))
+                  : context.skin.active(const Color(0xff314b6a)))
+            : context.skin.panel(0xff202c3e),
         side: const BorderSide(color: Colors.transparent),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(pill ? 24 : 8),
@@ -899,7 +917,7 @@ class SportsLogo extends StatelessWidget {
     width: 48,
     height: 48,
     child: url == null || BrowsingModeSettings.instance.lite
-        ? const Icon(Icons.sports, color: Colors.white38)
+        ? Icon(Icons.sports, color: context.skin.disabledText)
         : SharedArtworkImage(
             imageUrl:
                 Uri.tryParse(url!)?.host.endsWith('thesportsdb.com') == true
@@ -908,7 +926,7 @@ class SportsLogo extends StatelessWidget {
             kind: ArtworkKind.logo,
             fit: BoxFit.contain,
             errorWidget: (_, _, _) =>
-                const Icon(Icons.sports, color: Colors.white38),
+                Icon(Icons.sports, color: context.skin.disabledText),
           ),
   );
 }
@@ -972,15 +990,16 @@ class _SportsEventCardState extends State<SportsEventCard> {
           focusNode: node,
           onPressed: callback,
           style: sportsFocusStyle(
+            context,
             OutlinedButton.styleFrom(
-              foregroundColor: Colors.white,
-              backgroundColor: const Color(0xff203d5b),
+              foregroundColor: context.skin.text,
+              backgroundColor: context.skin.active(const Color(0xff203d5b)),
               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 9),
               minimumSize: const Size(0, 34),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               side: const BorderSide(color: Colors.transparent),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(context.skin.radius(10)),
               ),
             ),
           ),
@@ -1066,33 +1085,49 @@ class _SportsEventCardState extends State<SportsEventCard> {
         return KeyEventResult.ignored;
       },
       child: AnimatedScale(
-        scale: focused && motion ? 1.015 : 1,
+        scale: focused && motion ? context.skin.zoom(1.015) : 1,
         duration: Duration(milliseconds: motion ? 170 : 0),
         curve: Curves.easeOutCubic,
         child: AnimatedContainer(
           duration: Duration(milliseconds: motion ? 170 : 0),
           padding: const EdgeInsets.all(13),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(context.skin.radius(16)),
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
               colors: widget.lite
-                  ? const [Color(0xff142338), Color(0xff142338)]
+                  ? [
+                      context.skin.panel(0xff142338),
+                      context.skin.panel(0xff142338),
+                    ]
                   : e.status == SportsEventStatus.finished
-                  ? const [Color(0xff122d37), Color(0xff142738)]
+                  ? [
+                      context.skin.panel(0xff122d37),
+                      context.skin.panel(0xff142738),
+                    ]
                   : live
-                  ? const [Color(0xff073458), Color(0xff172443)]
-                  : const [Color(0xff132e49), Color(0xff172438)],
+                  ? [
+                      context.skin.active(const Color(0xff073458)),
+                      context.skin.panel(0xff172443),
+                    ]
+                  : [
+                      context.skin.panel(0xff132e49),
+                      context.skin.panel(0xff172438),
+                    ],
             ),
             border: Border.all(
-              color: focused ? _blue : const Color(0xff344860),
+              color: focused
+                  ? context.skin.accent
+                  : context.skin.active(const Color(0xff344860)),
               width: focused ? 2 : 1,
             ),
             boxShadow: focused && !widget.lite
                 ? [
                     BoxShadow(
-                      color: _blue.withValues(alpha: .35),
+                      color: context.skin
+                          .tint(0xff64b5f6)
+                          .withValues(alpha: .35),
                       blurRadius: 12,
                       spreadRadius: 1,
                     ),
@@ -1104,7 +1139,11 @@ class _SportsEventCardState extends State<SportsEventCard> {
             children: [
               Row(
                 children: [
-                  Icon(sportsIcon(e.sportId), color: _blue, size: 15),
+                  Icon(
+                    sportsIcon(e.sportId),
+                    color: context.skin.accent,
+                    size: 15,
+                  ),
                   const SizedBox(width: 5),
                   Expanded(
                     child: Text(
@@ -1112,10 +1151,10 @@ class _SportsEventCardState extends State<SportsEventCard> {
                               ? 'Football'
                               : e.sportId ?? 'Sport')
                           .toUpperCase(),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
-                        color: Color(0xffb9d9fa),
+                        color: context.skin.dim(0xffb9d9fa),
                       ),
                     ),
                   ),
@@ -1127,15 +1166,17 @@ class _SportsEventCardState extends State<SportsEventCard> {
                     decoration: BoxDecoration(
                       color: live
                           ? const Color(0xffd92538)
-                          : const Color(0xff25394d),
-                      borderRadius: BorderRadius.circular(20),
+                          : context.skin.active(const Color(0xff25394d)),
+                      borderRadius: BorderRadius.circular(
+                        context.skin.radius(20),
+                      ),
                     ),
                     child: Text(
                       live ? 'LIVE' : sportsStatus(e).toUpperCase(),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 9,
                         fontWeight: FontWeight.w700,
-                        color: Colors.white,
+                        color: context.skin.text,
                       ),
                     ),
                   ),
@@ -1153,8 +1194,8 @@ class _SportsEventCardState extends State<SportsEventCard> {
                         e.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
+                        style: TextStyle(
+                          color: context.skin.text,
                           fontSize: 14,
                           height: 1.1,
                           fontWeight: FontWeight.w600,
@@ -1166,8 +1207,8 @@ class _SportsEventCardState extends State<SportsEventCard> {
                       else
                         Text(
                           e.displayScore ?? sportsCardTime(e.startTimeUtc),
-                          style: const TextStyle(
-                            color: Colors.white70,
+                          style: TextStyle(
+                            color: context.skin.secondaryText,
                             fontSize: 14,
                             height: 1.1,
                           ),
@@ -1177,8 +1218,8 @@ class _SportsEventCardState extends State<SportsEventCard> {
                           padding: const EdgeInsets.only(top: 6),
                           child: Text(
                             sportsCardTime(e.startTimeUtc),
-                            style: const TextStyle(
-                              color: Colors.white60,
+                            style: TextStyle(
+                              color: context.skin.ink(Colors.white60),
                               fontSize: 10,
                             ),
                           ),
@@ -1192,12 +1233,15 @@ class _SportsEventCardState extends State<SportsEventCard> {
                   e.scoreUpdate!.label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 8, color: Colors.white60),
+                  style: TextStyle(
+                    fontSize: 8,
+                    color: context.skin.ink(Colors.white60),
+                  ),
                 ),
               if (e.scoreUpdate?.updatedAt != null)
                 Text(
                   'Provider updated: ${sportsTime(e.scoreUpdate!.updatedAt)}',
-                  style: const TextStyle(fontSize: 8, color: Colors.white54),
+                  style: TextStyle(fontSize: 8, color: context.skin.mutedText),
                 ),
               const SizedBox(height: 8),
               Row(
@@ -1249,7 +1293,7 @@ class SportsChannelTile extends StatelessWidget {
     onPressed: onWatch,
     style: OutlinedButton.styleFrom(
       padding: const EdgeInsets.all(14),
-      foregroundColor: Colors.white,
+      foregroundColor: context.skin.text,
       alignment: Alignment.centerLeft,
     ),
     child: Row(
@@ -1269,7 +1313,7 @@ class SportsChannelTile extends StatelessWidget {
           const SizedBox(width: 14),
         ],
         Expanded(child: Text(channel.name)),
-        Text(label, style: const TextStyle(color: _blue, fontSize: 12)),
+        Text(label, style: TextStyle(color: context.skin.accent, fontSize: 12)),
       ],
     ),
   );
@@ -1406,7 +1450,7 @@ class _SportsEventDetailsScreenState extends State<SportsEventDetailsScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: const Color(0xff0a111d),
+    backgroundColor: context.skin.canvas(0xff0a111d),
     appBar: AppBar(title: const Text('Match Details')),
     body: ListenableBuilder(
       listenable: widget.favorites,
@@ -1427,18 +1471,21 @@ class _SportsEventDetailsScreenState extends State<SportsEventDetailsScreen> {
             ),
             if (event.homeTeamId != null && event.homeTeamName != null)
               sportsChip(
+                context,
                 '${widget.favorites.teams.containsKey(event.homeTeamId) ? 'Unfollow' : 'Follow'} ${event.homeTeamName}',
                 widget.favorites.teams.containsKey(event.homeTeamId),
                 () => widget.onFollow(event.homeTeamId!, event.homeTeamName!),
               ),
             if (event.awayTeamId != null && event.awayTeamName != null)
               sportsChip(
+                context,
                 '${widget.favorites.teams.containsKey(event.awayTeamId) ? 'Unfollow' : 'Follow'} ${event.awayTeamName}',
                 widget.favorites.teams.containsKey(event.awayTeamId),
                 () => widget.onFollow(event.awayTeamId!, event.awayTeamName!),
               ),
             if (event.leagueId != null && event.leagueName != null)
               sportsChip(
+                context,
                 '${widget.favorites.leagues.containsKey(event.leagueId) ? 'Unfollow' : 'Follow'} League',
                 widget.favorites.leagues.containsKey(event.leagueId),
                 () => widget.onFollow(
@@ -1453,9 +1500,12 @@ class _SportsEventDetailsScreenState extends State<SportsEventDetailsScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (matches == null && !matching)
-              const Text(
+              Text(
                 'Select Find Channels to check available broadcasts.',
-                style: TextStyle(fontSize: 13, color: Colors.white60),
+                style: TextStyle(
+                  fontSize: 13,
+                  color: context.skin.ink(Colors.white60),
+                ),
               ),
             if (matching)
               const Padding(
@@ -1501,9 +1551,9 @@ class _SportsEventDetailsScreenState extends State<SportsEventDetailsScreen> {
                         ),
                         Text(
                           m.evidence,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
-                            color: Colors.white54,
+                            color: context.skin.mutedText,
                           ),
                         ),
                       ],
@@ -1568,7 +1618,7 @@ class _SportsTeamSearchScreenState extends State<SportsTeamSearchScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: const Color(0xff0a111d),
+    backgroundColor: context.skin.canvas(0xff0a111d),
     appBar: AppBar(title: const Text('Find Teams')),
     body: ListenableBuilder(
       listenable: widget.favorites,
@@ -1624,7 +1674,7 @@ class _SportsTeamSearchScreenState extends State<SportsTeamSearchScreen> {
                         widget.favorites.teams.containsKey(team.id)
                             ? 'Unfollow'
                             : 'Follow',
-                        style: const TextStyle(color: _blue),
+                        style: TextStyle(color: context.skin.accent),
                       ),
                     ],
                   ),

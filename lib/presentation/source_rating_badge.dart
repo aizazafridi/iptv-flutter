@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
@@ -28,7 +29,7 @@ class SourceRatingBadge extends StatelessWidget {
           Text(
             value ?? 'Unavailable',
             style: TextStyle(
-              color: value == null ? Colors.white54 : Colors.white,
+              color: value == null ? context.skin.mutedText : context.skin.text,
               fontSize: 18 * scale,
               fontWeight: FontWeight.w500,
             ),

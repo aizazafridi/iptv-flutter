@@ -3,6 +3,23 @@ import 'package:iptv_flutter/application/recent_items.dart';
 import 'package:iptv_flutter/domain/models.dart';
 
 void main() {
+  test('large recent scans yield and retain the newest duplicate', () async {
+    final rows = List.generate(
+      10000,
+      (i) => ContentItem(
+        id: '${i % 100}',
+        name: 'Title $i',
+        type: ContentType.movies,
+        addedAt: DateTime.utc(2026).add(Duration(seconds: i)),
+      ),
+    );
+    var yielded = false;
+    final input = Future<void>.delayed(Duration.zero, () => yielded = true);
+    final result = await prepareRecentTitles(rows);
+    expect(yielded, isTrue);
+    await input;
+    expect(result, rows.reversed.take(25).toList());
+  });
   for (final type in [ContentType.movies, ContentType.series]) {
     test('$type categories keep all titles, newest first and undated last', () {
       final order = CategoryOrder();

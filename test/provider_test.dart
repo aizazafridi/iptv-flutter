@@ -1,4 +1,7 @@
 import 'dart:convert';
+import 'dart:async';
+import 'package:iptv_flutter/data/xtream/configured_xtream_provider.dart';
+import 'dart:isolate';
 import 'package:iptv_flutter/application/recent_items.dart';
 import 'dart:io' as io;
 import 'package:test/test.dart';
@@ -21,16 +24,130 @@ class FixtureClient extends XtreamClient {
       );
   @override
   Future<dynamic> request({
+    dynamic Function(dynamic)? transform,
     String? action,
     Map<String, String> params = const {},
   }) async {
     lastAction = action;
     lastParams = params;
-    return fixture;
+    return transform == null ? fixture : transform(fixture);
   }
 }
 
 void main() {
+  test(
+    'profile feed stops on timeout and can retry with a fresh worker',
+    () async {
+      final server = await io.HttpServer.bind(
+        io.InternetAddress.loopbackIPv4,
+        0,
+      );
+      final first = Completer<void>();
+      server.listen((request) async {
+        if (!first.isCompleted) {
+          first.complete();
+          await request.response.done.catchError((Object _) {});
+          return;
+        }
+        request.response.write(
+          jsonEncode([
+            {
+              'stream_id': 7,
+              'name': 'Film',
+              'direct_source': 'https://example.org/video',
+              'added': '1700000000',
+            },
+          ]),
+        );
+        await request.response.close();
+      });
+      final provider = ConfiguredXtreamProvider(
+        ProviderConfig(
+          providerId: 'xtream',
+          server: 'http://127.0.0.1:${server.port}',
+          username: 'demo',
+          password: 'test',
+        ),
+      );
+      try {
+        await expectLater(
+          provider.startupCatalog(
+            ContentType.movies,
+            const Duration(seconds: 1),
+          ),
+          throwsA(isA<TimeoutException>()),
+        );
+        expect(first.isCompleted, isTrue);
+        final rows = await provider.startupCatalog(
+          ContentType.movies,
+          const Duration(seconds: 5),
+        );
+        expect(rows.single.name, 'Film');
+        expect(
+          (await provider.resolvePlayback(rows.single)).alternatives,
+          hasLength(1),
+        );
+      } finally {
+        provider.dispose();
+        await server.close(force: true);
+      }
+    },
+  );
+
+  test(
+    'simultaneous dashboard guide requests share work until completion',
+    () async {
+      final client = FixtureClient();
+      addTearDown(client.dispose);
+      final provider = XtreamProvider(client);
+      const channel = ContentItem(
+        id: '42',
+        name: 'News',
+        type: ContentType.live,
+      );
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      client.fixture = {
+        'epg_listings': [
+          {
+            'start_timestamp': now - 120,
+            'stop_timestamp': now + 120,
+            'title': 'News hour',
+          },
+        ],
+      };
+      final featured = provider.getEpg(channel);
+      expect(provider.getEpg(channel), same(featured));
+      expect((await featured).single.title, 'News hour');
+      final refresh = provider.getEpg(channel);
+      expect(refresh, isNot(same(featured)));
+      await refresh;
+    },
+  );
+
+  test(
+    'catalogue refresh replaces and clears alternate playback URLs',
+    () async {
+      final client = FixtureClient();
+      addTearDown(client.dispose);
+      final provider = XtreamProvider(client);
+      for (final url in [
+        'https://example.org/test',
+        'https://example.org/new',
+        '',
+      ]) {
+        client.fixture = [
+          {'stream_id': 42, 'name': 'Movie', 'direct_source': url},
+        ];
+        final movie = (await provider.getAllItems(ContentType.movies)).single;
+        final source = await provider.resolvePlayback(movie);
+        expect(source.alternatives, hasLength(url.isEmpty ? 0 : 1));
+        if (url.isNotEmpty) {
+          expect(source.alternatives.single.source.uri.toString(), url);
+        }
+      }
+    },
+  );
+
   test(
     'series catalog retains valid provider ratings and release years',
     () async {
@@ -352,6 +469,15 @@ void main() {
         params: {'category_id': '7'},
       );
       expect(rows, isA<List>());
+      final worker = await transport.request(
+        action: 'get_series',
+        transform: (_) => Isolate.current.controlPort,
+      );
+      expect(worker, isNot(Isolate.current.controlPort));
+      final items = await XtreamProvider(
+        transport,
+      ).getAllItems(ContentType.series);
+      expect(items.single.name, 'Large');
       await expectLater(transport.request(), throwsA(isA<ProviderException>()));
     } finally {
       transport.dispose();

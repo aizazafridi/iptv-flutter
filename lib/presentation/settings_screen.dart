@@ -1,3 +1,6 @@
+import 'theme_picker.dart';
+import '../application/theme_preferences.dart';
+import 'stremora_theme.dart';
 import 'cloud_sync_settings.dart';
 import '../application/browsing_mode.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -134,7 +137,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final node = FocusManager.instance.primaryFocus;
     if (content.hasFocus && node is SettingsRowNode) {
       if (!guarded(selected) || authorizedProfile != null) {
-        lastRow[selected] = node.debugLabel!;
+        lastRow[selected] = node.rowId;
       }
       if (!inContent) setState(() => inContent = true);
     }
@@ -156,7 +159,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
       final options = rows;
       final row =
-          options.where((n) => n.debugLabel == lastRow[selected]).firstOrNull ??
+          options.where((n) => n.rowId == lastRow[selected]).firstOrNull ??
           options.firstOrNull;
       row?.requestFocus();
     });
@@ -398,6 +401,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> clearRecordings() async {
+    final provider = session.provider;
+    if (provider == null ||
+        !await RecordingsLibraryScreen.requestAccess(themed, provider) ||
+        !mounted ||
+        session.provider != provider) {
+      return;
+    }
     final store = VideoRecordings.forScope(scope);
     if (store.active.isNotEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -637,21 +647,67 @@ class _SettingsScreenState extends State<SettingsScreen> {
               if (mode.error != null) SettingsRow(mode.error!),
             ]),
           ),
-          SettingsGroup('Theme', [
-            choice(
-              'Color',
-              app.selected,
-              {for (final name in AppAppearance.backgrounds.keys) name: name},
-              app.choose,
-              leading: Container(
-                width: 22,
-                height: 22,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: app.background,
-                  border: Border.all(color: Colors.white54),
+          if (app.preferences.classic)
+            SettingsGroup('Classic background', [
+              choice(
+                'Color',
+                app.selected,
+                {for (final name in AppAppearance.backgrounds.keys) name: name},
+                app.choose,
+                leading: Container(
+                  width: 22,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: app.background,
+                    border: Border.all(color: context.skin.mutedText),
+                  ),
                 ),
               ),
+            ]),
+          SettingsGroup('Themes & Appearance', [
+            SettingsRow(
+              'App Theme',
+              icon: Icons.palette_outlined,
+              value: app.preferences.palette.label,
+              onTap: () => Navigator.of(
+                themed,
+              ).push(MaterialPageRoute<void>(builder: (_) => ThemePicker(app))),
+            ),
+            SettingsRow(
+              'Accent Color',
+              icon: Icons.color_lens_outlined,
+              value: app.preferences.accent.label,
+              onTap: () => pickAccent(themed, app),
+            ),
+            for (final option in const [
+              ('focusStyle', 'Focus Style', Icons.filter_center_focus),
+              ('cornerStyle', 'Corner Style', Icons.rounded_corner),
+              ('backgroundStyle', 'Background Style', Icons.wallpaper),
+              ('animationStyle', 'Animation Style', Icons.animation),
+              ('fontSize', 'Font Size', Icons.format_size),
+            ])
+              choice<String>(
+                option.$2,
+                app.preferences[option.$1],
+                ThemePreferences.options[option.$1]!,
+                (v) => app.apply(app.preferences.withValue(option.$1, v)),
+                icon: option.$3,
+              ),
+            SettingsRow(
+              'Reset Appearance',
+              icon: Icons.restore,
+              onTap: () async {
+                if (await confirmSetting(
+                      themed,
+                      'Reset Appearance',
+                      "Restore Stremora's default theme and appearance settings? Your playlists, recordings, favorites and other settings will not be affected.",
+                      'Reset',
+                    ) &&
+                    mounted) {
+                  await app.apply(const ThemePreferences(), reset: true);
+                }
+              },
             ),
           ]),
         ];
@@ -734,7 +790,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             SettingsRow(
               'Manage recordings',
               icon: Icons.video_library_outlined,
-              onTap: () => open(RecordingsLibraryScreen(provider: provider!)),
+              onTap: () =>
+                  RecordingsLibraryScreen.open(themed, provider!, open),
             ),
             RecordingUsage(store: store),
           ]),
@@ -838,10 +895,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 final info = state.data;
                 return SettingsRow(
                   'Streamora',
-                  leading: const Text(
+                  leading: Text(
                     'S',
                     style: TextStyle(
-                      color: Color(0xff64b5f6),
+                      color: context.skin.accent,
                       fontSize: 30,
                       fontWeight: FontWeight.bold,
                     ),
@@ -941,7 +998,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         padding: const EdgeInsets.all(10),
                         child: Text(
                           message,
-                          style: const TextStyle(color: Color(0xffff999f)),
+                          style: TextStyle(
+                            color: context.skin.base(
+                              const Color(0xffff999f),
+                              context.skin.error,
+                            ),
+                          ),
                         ),
                       ),
                 ],
@@ -1045,7 +1107,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      color: settingsMuted,
+                                      color: context.skin.dim(0xffaebdd0),
                                       fontSize: 16 * scale,
                                     ),
                                   ),
@@ -1059,7 +1121,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ],
                           ),
                         ),
-                        const Divider(height: 1, color: Colors.white12),
+                        Divider(
+                          height: 1,
+                          color: context.skin.ink(Colors.white12),
+                        ),
                         SizedBox(height: dual ? 16 * scale : 10),
                         Expanded(
                           child: dual
@@ -1075,9 +1140,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                       child: nav,
                                     ),
                                     SizedBox(width: gap * .5),
-                                    const VerticalDivider(
+                                    VerticalDivider(
                                       width: 1,
-                                      color: Colors.white12,
+                                      color: context.skin.ink(Colors.white12),
                                     ),
                                     SizedBox(width: gap * .65),
                                     Expanded(child: panel(true, scale)),

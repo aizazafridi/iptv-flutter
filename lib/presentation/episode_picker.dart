@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'package:flutter/material.dart';
 import '../domain/models.dart';
 import 'widgets.dart';
@@ -56,19 +57,22 @@ class _EpisodePickerState extends State<EpisodePicker> {
       child: Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.65),
-          borderRadius: BorderRadius.circular(16),
+          color: context.skin.base(
+            Colors.black.withValues(alpha: .65),
+            context.skin.controls,
+          ),
+          borderRadius: BorderRadius.circular(context.skin.radius(16)),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Row(
               children: [
-                const Expanded(
+                Expanded(
                   child: Text(
                     'Episodes',
                     style: TextStyle(
-                      color: Colors.white,
+                      color: context.skin.text,
                       fontSize: 20,
                       fontWeight: FontWeight.bold,
                     ),
@@ -77,23 +81,20 @@ class _EpisodePickerState extends State<EpisodePicker> {
                 IconButton(
                   tooltip: 'Previous episodes',
                   onPressed: () => move(-1),
-                  icon: const Icon(
-                    Icons.keyboard_arrow_up,
-                    color: Colors.white,
-                  ),
+                  icon: Icon(Icons.keyboard_arrow_up, color: context.skin.text),
                 ),
                 IconButton(
                   tooltip: 'More episodes',
                   onPressed: () => move(1),
-                  icon: const Icon(
+                  icon: Icon(
                     Icons.keyboard_arrow_down,
-                    color: Colors.white,
+                    color: context.skin.text,
                   ),
                 ),
                 IconButton(
                   tooltip: 'Close episodes',
                   onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close, color: Colors.white),
+                  icon: Icon(Icons.close, color: context.skin.text),
                 ),
               ],
             ),
@@ -113,14 +114,20 @@ class _EpisodePickerState extends State<EpisodePicker> {
                       child: Material(
                         color: Colors.transparent,
                         child: InkWell(
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(
+                            context.skin.radius(10),
+                          ),
                           onTap: () => Navigator.pop(context, episode),
                           child: Container(
                             padding: const EdgeInsets.all(6),
                             decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(10),
+                              borderRadius: BorderRadius.circular(
+                                context.skin.radius(10),
+                              ),
                               border: Border.all(
-                                color: selected ? Colors.white : Colors.white24,
+                                color: selected
+                                    ? context.skin.text
+                                    : context.skin.subtleBorder,
                                 width: selected ? 2 : 1,
                               ),
                             ),
@@ -141,13 +148,13 @@ class _EpisodePickerState extends State<EpisodePicker> {
                                   'S${episode.season} · E${episode.number} · ${episode.title}',
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(color: Colors.white),
+                                  style: TextStyle(color: context.skin.text),
                                 ),
                                 if (selected)
-                                  const Text(
+                                  Text(
                                     'Now playing',
                                     style: TextStyle(
-                                      color: Colors.white70,
+                                      color: context.skin.secondaryText,
                                       fontSize: 11,
                                     ),
                                   ),

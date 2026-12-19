@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import '../data/artwork_repository.dart';
 import 'shared_artwork_image.dart';
 import 'dart:async';
@@ -258,7 +259,7 @@ class _UniversalSearchScreenState extends State<UniversalSearchScreen> {
         },
         child: Scaffold(
           resizeToAvoidBottomInset: false,
-          backgroundColor: const Color(0xff0d111b),
+          backgroundColor: context.skin.canvas(0xff0d111b),
           appBar: AppBar(
             title: const Text('Search'),
             actions: [
@@ -359,11 +360,13 @@ class _UniversalSearchScreenState extends State<UniversalSearchScreen> {
                             return KeyEventResult.ignored;
                           },
                           child: ChoiceChip(
-                            selectedColor: const Color(0xff30445d),
+                            selectedColor: context.skin.active(
+                              const Color(0xff30445d),
+                            ),
                             side: WidgetStateBorderSide.resolveWith(
                               (states) => BorderSide(
                                 color: states.contains(WidgetState.focused)
-                                    ? const Color(0xff64b5f6)
+                                    ? context.skin.accent
                                     : Colors.transparent,
                                 width: 2,
                               ),
@@ -627,16 +630,16 @@ class _LiveResult extends StatelessWidget {
     focusNode: focusNode,
     onPressed: onOpen,
     style: ButtonStyle(
-      foregroundColor: const WidgetStatePropertyAll(Colors.white),
+      foregroundColor: WidgetStatePropertyAll(context.skin.text),
       backgroundColor: WidgetStateProperty.resolveWith(
         (states) => states.contains(WidgetState.focused)
-            ? const Color(0xff30445d)
-            : const Color(0xff1b2431),
+            ? context.skin.active(const Color(0xff30445d))
+            : context.skin.panel(0xff1b2431),
       ),
       side: WidgetStateProperty.resolveWith(
         (states) => BorderSide(
           color: states.contains(WidgetState.focused)
-              ? const Color(0xff64b5f6)
+              ? context.skin.accent
               : Colors.transparent,
           width: 2,
         ),

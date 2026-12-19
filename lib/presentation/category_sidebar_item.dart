@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'package:flutter/material.dart';
 
 /// Constant row geometry keeps remote focus from moving neighbouring categories.
@@ -33,11 +34,11 @@ class _CategorySidebarItemState extends State<CategorySidebarItem> {
       padding: const EdgeInsets.only(bottom: 2),
       child: Material(
         color: focused
-            ? Colors.white.withValues(alpha: .14)
+            ? context.skin.text.withValues(alpha: .14)
             : widget.selected
-            ? Colors.white.withValues(alpha: .08)
+            ? context.skin.text.withValues(alpha: .08)
             : Colors.transparent,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(context.skin.radius(6)),
         child: InkWell(
           focusNode: node,
           autofocus: widget.autofocus,
@@ -45,11 +46,11 @@ class _CategorySidebarItemState extends State<CategorySidebarItem> {
           focusColor: Colors.transparent,
           overlayColor: WidgetStateProperty.resolveWith(
             (states) => states.contains(WidgetState.hovered)
-                ? Colors.white.withValues(alpha: .06)
+                ? context.skin.text.withValues(alpha: .06)
                 : Colors.transparent,
           ),
-          hoverColor: Colors.white.withValues(alpha: .06),
-          borderRadius: BorderRadius.circular(6),
+          hoverColor: context.skin.text.withValues(alpha: .06),
+          borderRadius: BorderRadius.circular(context.skin.radius(6)),
           onFocusChange: (value) {
             if (value) {
               Scrollable.ensureVisible(
@@ -64,14 +65,14 @@ class _CategorySidebarItemState extends State<CategorySidebarItem> {
             child: Row(
               children: [
                 AnimatedContainer(
-                  duration: const Duration(milliseconds: 120),
+                  duration: context.skin.motion(120),
                   width: 3,
                   height: 20,
                   decoration: BoxDecoration(
                     color: focused
-                        ? Colors.white
+                        ? context.skin.text
                         : widget.selected
-                        ? Colors.white70
+                        ? context.skin.secondaryText
                         : Colors.transparent,
                     borderRadius: BorderRadius.circular(2),
                   ),
@@ -85,10 +86,10 @@ class _CategorySidebarItemState extends State<CategorySidebarItem> {
                     style: TextStyle(
                       fontSize: 14,
                       color: focused
-                          ? const Color(0xff64b5f6)
+                          ? context.skin.accent
                           : widget.selected
-                          ? Colors.white
-                          : Colors.white70,
+                          ? context.skin.text
+                          : context.skin.secondaryText,
                       fontWeight: focused || widget.selected
                           ? FontWeight.w600
                           : FontWeight.normal,
@@ -99,7 +100,7 @@ class _CategorySidebarItemState extends State<CategorySidebarItem> {
                   Icon(
                     Icons.lock_outline,
                     size: 16,
-                    color: focused ? Colors.white : Colors.white54,
+                    color: focused ? context.skin.text : context.skin.mutedText,
                   ),
                 const SizedBox(width: 12),
               ],

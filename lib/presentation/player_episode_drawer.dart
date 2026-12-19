@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -111,10 +112,10 @@ class _PlayerEpisodeDrawerState extends State<PlayerEpisodeDrawer> {
             ],
             child: Container(
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(context.skin.radius(10)),
                 border: Border.all(
                   color: seasonFocus.hasFocus
-                      ? const Color(0xff64b5f6)
+                      ? context.skin.accent
                       : Colors.transparent,
                   width: 2,
                 ),
@@ -175,24 +176,26 @@ class _PlayerEpisodeDrawerState extends State<PlayerEpisodeDrawer> {
                     style: ButtonStyle(
                       shape: WidgetStatePropertyAll(
                         RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(9),
+                          borderRadius: BorderRadius.circular(
+                            context.skin.radius(9),
+                          ),
                         ),
                       ),
                       padding: const WidgetStatePropertyAll(
                         EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                       ),
-                      foregroundColor: const WidgetStatePropertyAll(
-                        Colors.white,
+                      foregroundColor: WidgetStatePropertyAll(
+                        context.skin.text,
                       ),
                       backgroundColor: WidgetStateProperty.resolveWith(
                         (s) => episode.id == widget.current?.id
-                            ? const Color(0xff30465d)
-                            : const Color(0xff252e3a),
+                            ? context.skin.active(const Color(0xff30465d))
+                            : context.skin.raised(0xff252e3a),
                       ),
                       side: WidgetStateProperty.resolveWith(
                         (s) => BorderSide(
                           color: s.contains(WidgetState.focused)
-                              ? const Color(0xff64b5f6)
+                              ? context.skin.accent
                               : Colors.transparent,
                           width: 2,
                         ),
@@ -231,9 +234,9 @@ class _PlayerEpisodeDrawerState extends State<PlayerEpisodeDrawer> {
                                 ].where((s) => s.isNotEmpty).join(' \u00b7 '),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 12,
-                                  color: Color(0xffb4becc),
+                                  color: context.skin.dim(0xffb4becc),
                                 ),
                               ),
                               if (progress > 0)

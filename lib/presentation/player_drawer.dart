@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -40,7 +41,9 @@ Future<T?> showPlayerDrawer<T>(
               ),
           height: double.infinity,
           child: Material(
-            color: settings ? const Color(0xf21b222d) : const Color(0xff1b212b),
+            color: settings
+                ? context.skin.panel(0xf21b222d)
+                : context.skin.panel(0xff1b212b),
             borderRadius: const BorderRadius.horizontal(
               left: Radius.circular(9),
             ),
@@ -70,9 +73,12 @@ Future<T?> showPlayerDrawer<T>(
                   const SizedBox(height: 10),
                   Expanded(child: builder(context)),
                   const SizedBox(height: 8),
-                  const Text(
+                  Text(
                     '\u2191 \u2193 Select \u00b7 OK apply \u00b7 Back close',
-                    style: TextStyle(fontSize: 12, color: Color(0xffadb9c8)),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: context.skin.dim(0xffadb9c8),
+                    ),
                   ),
                 ],
               ),
@@ -164,14 +170,14 @@ class _PlayerOptionsListState extends State<_PlayerOptionsList> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (startsSection) ...[
-              const Divider(color: Colors.white12, height: 18),
+              Divider(color: context.skin.ink(Colors.white12), height: 18),
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Text(
                   option.section!,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
-                    color: Color(0xffadb9c8),
+                    color: context.skin.dim(0xffadb9c8),
                   ),
                 ),
               ),
@@ -196,15 +202,15 @@ class _PlayerOptionsListState extends State<_PlayerOptionsList> {
                     EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                   ),
                   alignment: Alignment.centerLeft,
-                  foregroundColor: const WidgetStatePropertyAll(Colors.white),
+                  foregroundColor: WidgetStatePropertyAll(context.skin.text),
                   backgroundColor: WidgetStateProperty.resolveWith(
                     (states) => widget.settings
                         ? states.contains(WidgetState.focused)
-                              ? const Color(0xff34465f)
-                              : const Color(0xff27313e)
+                              ? context.skin.active(const Color(0xff34465f))
+                              : context.skin.raised(0xff27313e)
                         : selectedOption
-                        ? const Color(0xff293e53)
-                        : const Color(0xff252e3a),
+                        ? context.skin.active(const Color(0xff293e53))
+                        : context.skin.raised(0xff252e3a),
                   ),
                   shape: WidgetStatePropertyAll(
                     RoundedRectangleBorder(
@@ -216,7 +222,7 @@ class _PlayerOptionsListState extends State<_PlayerOptionsList> {
                   side: WidgetStateProperty.resolveWith(
                     (states) => BorderSide(
                       color: states.contains(WidgetState.focused)
-                          ? const Color(0xff64b5f6)
+                          ? context.skin.accent
                           : Colors.transparent,
                       width: 2,
                     ),

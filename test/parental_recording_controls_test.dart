@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,6 +19,10 @@ import 'subtitle_test.dart' show FakeEngine;
 
 class MemoryRecordings extends VideoRecordings {
   MemoryRecordings(super.scope);
+  @override
+  Future<Directory> directory() async => throw const FileSystemException();
+  @override
+  Future<File?> libraryFile() async => null;
   @override
   Future<void> load() async {}
   @override
@@ -120,67 +125,86 @@ void main() {
       provider.dispose();
     },
   );
-  testWidgets('remote Right focuses recording deletion and Enter deletes', (
-    tester,
-  ) async {
-    final provider = CatalogFixture();
-    final store = MemoryRecordings(WatchHistory.forProvider(provider).scope);
-    store.entries = [
-      VideoRecording(
-        id: 'a',
-        title: 'Saved movie',
-        item: const ContentItem(
-          id: '42',
-          name: 'Movie',
-          type: ContentType.movies,
-        ),
-        created: DateTime.now(),
-        durationMs: 10000,
-        bytes: 4096,
-      ),
-    ];
-    for (final type in [ContentType.live, ContentType.series]) {
-      store.entries.add(
+  testWidgets(
+    'remote menu asks for confirmation before deleting the selected segment',
+    (tester) async {
+      final provider = CatalogFixture();
+      final store = MemoryRecordings(WatchHistory.forProvider(provider).scope);
+      store.entries = [
         VideoRecording(
-          id: type.name,
-          title: 'Saved ${type.label}',
-          item: ContentItem(id: type.name, name: type.label, type: type),
+          id: 'a',
+          title: 'Saved movie',
+          item: const ContentItem(
+            id: '42',
+            name: 'Movie',
+            type: ContentType.movies,
+          ),
           created: DateTime.now(),
-          durationMs: 1000,
-          bytes: 1024,
+          durationMs: 10000,
+          bytes: 4096,
+        ),
+      ];
+      for (final type in [ContentType.live, ContentType.series]) {
+        store.entries.add(
+          VideoRecording(
+            id: type.name,
+            title: 'Saved ${type.label}',
+            item: ContentItem(id: type.name, name: type.label, type: type),
+            created: DateTime.now(),
+            durationMs: 1000,
+            bytes: 1024,
+          ),
+        );
+      }
+      VideoRecordings.attach(store.scope, store);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: RecordingsLibraryScreen(
+            provider: provider,
+            type: ContentType.movies,
+          ),
         ),
       );
-    }
-    VideoRecordings.attach(store.scope, store);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: RecordingsLibraryScreen(
-          provider: provider,
-          type: ContentType.movies,
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Saved Live TV'), findsOneWidget);
-    expect(find.text('Saved Series'), findsOneWidget);
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-    await tester.pumpAndSettle();
-    final delete = tester.widget<IconButton>(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is IconButton && widget.tooltip == 'Delete recording',
-      ).first,
-    );
-    expect(delete.focusNode!.hasPrimaryFocus, isTrue);
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    await tester.pumpAndSettle();
-    expect(store.entries.map((entry) => entry.id), ['live', 'series']);
-    expect(find.text('Saved movie'), findsNothing);
-    await tester.pumpWidget(const SizedBox());
-    provider.dispose();
-  });
+      await tester.pumpAndSettle();
+      expect(find.text('Recently Recorded'), findsOneWidget);
+      for (final section in [
+        'Live TV Recordings',
+        'Movie Recordings',
+        'Series Recordings',
+      ]) {
+        expect(find.text(section), findsOneWidget);
+      }
+      await tester.tap(find.text('Movies'));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+      await tester.pumpAndSettle();
+      expect(find.text('Resume'), findsNothing);
+      await tester.ensureVisible(find.text('Delete Recording'));
+      await tester.tap(find.text('Delete Recording'));
+      await tester.pumpAndSettle();
+      expect(store.entries, hasLength(3));
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(store.entries, hasLength(3));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+      await tester.pump(const Duration(milliseconds: 700));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Delete Recording'));
+      await tester.tap(find.text('Delete Recording'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(store.entries.map((entry) => entry.id), ['live', 'series']);
+      expect(find.text('Saved movie'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      provider.dispose();
+    },
+  );
   testWidgets(
-    'movie playback progress suppresses warnings and a stalled error is shown',
+    'movie playback progress suppresses warnings and clears the recovery indicator',
     (tester) async {
       final engine = WarningEngine();
       await tester.pumpWidget(
@@ -206,10 +230,14 @@ void main() {
       engine.warnings.add('Stream failed');
       await tester.pump();
       await tester.pump(const Duration(seconds: 3));
-      expect(find.text('Stream failed'), findsOneWidget);
+      // The player now retries after its two-second backoff before surfacing
+      // a terminal error. Verify that the user sees recovery in progress.
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.text('Buffering...'), findsOneWidget);
       engine.progress.add(const Duration(seconds: 2));
       await tester.pump();
       await tester.pump();
+      expect(find.text('Buffering...'), findsNothing);
       expect(find.text('Stream failed'), findsNothing);
       await tester.pumpWidget(const SizedBox());
     },

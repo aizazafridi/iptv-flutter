@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'trailer_reminders.dart';
 import 'browsing_mode.dart';
 import 'profile_artwork_warmup.dart';
@@ -60,7 +61,9 @@ class Session extends ChangeNotifier {
     final id = activeProfile?.id;
     if (active != null && id != null) {
       bool changed(String section) => keys.contains('$section:$id');
-      if (changed('app_background') || changed('app_card_views')) {
+      if (changed('appearance') ||
+          changed('app_background') ||
+          changed('app_card_views')) {
         await appearance?.activate(id);
       }
       if (changed('category_locks')) {
@@ -226,9 +229,10 @@ class Session extends ChangeNotifier {
       await WatchHistory.forProvider(candidate).entries();
       historyLoaded = true;
       _notify();
-      if (!BrowsingModeSettings.instance.lite) {
-        await _preparePreviews(candidate);
-      }
+      await Future.wait([
+        _prepareRecent(candidate),
+        if (!BrowsingModeSettings.instance.lite) _preparePreviews(candidate),
+      ]);
       if (_disposed) return;
       contentPrepared = true;
       loadingProgress = 1;
@@ -246,6 +250,48 @@ class Session extends ChangeNotifier {
     _notify();
   }
 
+  Future<void> _prepareRecent(IptvProvider connected) async {
+    // One shared deadline. A late movie feed must never start a second
+    // catalogue download once the dashboard is accepting input.
+    const budget = Duration(seconds: 15);
+    // Bounded streaming feeds can share the same window without holding
+    // two full libraries in memory or starving Series behind Movies.
+    if (RecentCatalogCache.supportsRecentFeed(connected)) {
+      await Future.wait([
+        for (final type in [ContentType.movies, ContentType.series])
+          if (connected.supportedTypes.contains(type))
+            RecentCatalogCache.load(
+              connected,
+              type,
+              startupBudget: budget,
+            ).timeout(budget).then<void>((_) {}, onError: (Object _) {}),
+      ]);
+      return;
+    }
+    final clock = Stopwatch()..start();
+    for (final type in [ContentType.movies, ContentType.series]) {
+      if (_disposed || provider != connected) return;
+      if (!connected.supportedTypes.contains(type)) continue;
+      final remaining = budget - clock.elapsed;
+      if (remaining <= Duration.zero) return;
+      try {
+        await RecentCatalogCache.load(
+          connected,
+          type,
+          startupBudget: remaining,
+        ).timeout(remaining);
+      } on TimeoutException {
+        return;
+      } catch (_) {
+        // A failed feed can retry from its own row without blocking login.
+      }
+      if (_disposed || provider != connected) return;
+      if (contentPrepared) continue;
+      loadingProgress = type == ContentType.movies ? .65 : .95;
+      _notify();
+    }
+  }
+
   Future<void> _preparePreviews(IptvProvider connected) async {
     const budget = Duration(seconds: 2);
     final elapsed = Stopwatch()..start();
@@ -258,9 +304,7 @@ class Session extends ChangeNotifier {
       if (!ready()) return;
       final saved = await MyList.forProvider(connected).items(type);
       if (!ready()) return;
-      // A cold recent list requires fetching and sorting the entire catalog.
-      final recent = await RecentCatalogCache.peek(connected, type);
-      if (!ready()) return;
+      final recent = RecentCatalogCache.ready(connected, type);
       final batch = <String, ContentItem>{};
       for (final item in watching.followedBy(saved).followedBy(recent ?? [])) {
         // Unknown categories can require a full catalog lookup to check locks.

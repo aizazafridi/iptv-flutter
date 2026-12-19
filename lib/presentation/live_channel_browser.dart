@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import '../application/live_favourite_groups.dart';
 import 'live_favourite_dialogs.dart';
 import 'dart:async';
@@ -9,7 +10,7 @@ import '../application/my_list.dart';
 import '../domain/iptv_provider.dart';
 import '../domain/models.dart';
 import 'activation_text_field.dart';
-import 'lock_password_dialog.dart';
+import 'title_access.dart';
 import 'widgets.dart';
 
 /// Retained by the player while individual browser overlays are recreated.
@@ -59,6 +60,7 @@ class _LiveChannelBrowserState extends State<LiveChannelBrowser> {
   final guides = <String, Future<List<EpgProgramme>>>{};
   List<Category> categories = [];
   List<ContentItem> rows = [];
+  VoidCallback? endCategoryVisit;
   String selectedCategory = 'all';
   String? focusedId, error;
   String? selectedHere;
@@ -194,21 +196,16 @@ class _LiveChannelBrowserState extends State<LiveChannelBrowser> {
       choosingCategory = false;
       error = null;
     });
+    VoidCallback? close;
     try {
       final provider = widget.provider;
       if (provider != null && id != 'all' && id != 'favorites') {
         final category = categories.firstWhere((c) => c.id == id);
-        final locks = CategoryLocks.forProvider(provider);
-        if (locks.isLocked(category)) {
-          final pin = await showDialog<String>(
-            context: context,
-            builder: (_) => LockPasswordDialog(locks: locks),
-          );
-          if (!mounted || version != revision) return;
-          if (pin == null || !locks.unlock(category, pin)) {
-            setState(() => busy = false);
-            return;
-          }
+        close = await requestCategoryAccess(context, provider, category);
+        if (!mounted || version != revision) return;
+        if (close == null) {
+          setState(() => busy = false);
+          return;
         }
       }
       List<ContentItem> result;
@@ -244,6 +241,9 @@ class _LiveChannelBrowserState extends State<LiveChannelBrowser> {
       }
       if (!mounted || version != revision) return;
       setState(() {
+        endCategoryVisit?.call();
+        endCategoryVisit = close;
+        close = null;
         rows = result;
         selectedCategory = id;
         if (!forSearch) {
@@ -273,6 +273,8 @@ class _LiveChannelBrowserState extends State<LiveChannelBrowser> {
           error = 'Could not load channels. Please retry.';
         });
       }
+    } finally {
+      close?.call();
     }
   }
 
@@ -406,9 +408,11 @@ class _LiveChannelBrowserState extends State<LiveChannelBrowser> {
         focusNode: selectorFocus,
         onPressed: busy ? null : openCategories,
         style: OutlinedButton.styleFrom(
-          foregroundColor: Colors.white,
-          side: const BorderSide(color: Colors.white24),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+          foregroundColor: context.skin.text,
+          side: BorderSide(color: context.skin.subtleBorder),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(context.skin.radius(9)),
+          ),
         ),
         child: Row(
           children: [
@@ -532,6 +536,7 @@ class _LiveChannelBrowserState extends State<LiveChannelBrowser> {
 
   @override
   void dispose() {
+    endCategoryVisit?.call();
     groups?.removeListener(favoritesChanged);
     if (widget.provider != null) {
       MyList.forProvider(widget.provider!).removeListener(favoritesChanged);
@@ -626,8 +631,8 @@ class _LiveChannelBrowserState extends State<LiveChannelBrowser> {
           : MediaQuery.sizeOf(context).width * .36,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xf21b222d),
-        borderRadius: BorderRadius.circular(16),
+        color: context.skin.panel(0xf21b222d),
+        borderRadius: BorderRadius.circular(context.skin.radius(16)),
       ),
       child: choosingCategory
           ? categoryView()
@@ -636,13 +641,13 @@ class _LiveChannelBrowserState extends State<LiveChannelBrowser> {
               children: [
                 Row(
                   children: [
-                    const Expanded(
+                    Expanded(
                       child: Text(
                         'Channels',
                         style: TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.w600,
-                          color: Colors.white,
+                          color: context.skin.text,
                         ),
                       ),
                     ),
@@ -650,14 +655,17 @@ class _LiveChannelBrowserState extends State<LiveChannelBrowser> {
                       focusNode: searchFocus,
                       tooltip: 'Search channels',
                       onPressed: openSearch,
-                      icon: const Icon(Icons.search, color: Colors.white70),
+                      icon: Icon(
+                        Icons.search,
+                        color: context.skin.secondaryText,
+                      ),
                     ),
                     if (widget.provider != null)
                       PopupMenuButton<String>(
                         tooltip: 'Channel options',
-                        icon: const Icon(
+                        icon: Icon(
                           Icons.more_vert,
-                          color: Colors.white70,
+                          color: context.skin.secondaryText,
                         ),
                         itemBuilder: (_) => [
                           const PopupMenuItem(
@@ -738,10 +746,10 @@ class _LiveChannelBrowserState extends State<LiveChannelBrowser> {
                                 horizontal: 12,
                               ),
                               textStyle: const TextStyle(fontSize: 14),
-                              foregroundColor: Colors.white,
+                              foregroundColor: context.skin.text,
                               backgroundColor: selectedCategory != 'favorites'
-                                  ? const Color(0xff30445d)
-                                  : const Color(0xff252f3d),
+                                  ? context.skin.active(const Color(0xff30445d))
+                                  : context.skin.raised(0xff252f3d),
                             ),
                             onPressed: busy ? null : () => loadCategory('all'),
                             child: const Text(
@@ -762,10 +770,12 @@ class _LiveChannelBrowserState extends State<LiveChannelBrowser> {
                                   horizontal: 12,
                                 ),
                                 textStyle: const TextStyle(fontSize: 14),
-                                foregroundColor: Colors.white,
+                                foregroundColor: context.skin.text,
                                 backgroundColor: selectedCategory == 'favorites'
-                                    ? const Color(0xff30445d)
-                                    : const Color(0xff252f3d),
+                                    ? context.skin.active(
+                                        const Color(0xff30445d),
+                                      )
+                                    : context.skin.raised(0xff252f3d),
                               ),
                               onPressed: busy
                                   ? null
@@ -783,7 +793,7 @@ class _LiveChannelBrowserState extends State<LiveChannelBrowser> {
                   ),
                 ),
                 categorySelector(),
-                const Divider(color: Colors.white24, height: 18),
+                Divider(color: context.skin.subtleBorder, height: 18),
                 if (busy) const LinearProgressIndicator(minHeight: 2),
                 if (error != null)
                   Padding(
@@ -843,7 +853,10 @@ class _LiveChannelBrowserState extends State<LiveChannelBrowser> {
                         ? 'Up/Down browse, OK select, Back close'
                         : 'Up/Down browse, Left categories or groups, OK watch, Menu channel actions, Back close',
                     maxLines: 2,
-                    style: const TextStyle(fontSize: 10, color: Colors.white60),
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: context.skin.ink(Colors.white60),
+                    ),
                   ),
                 ),
               ],
@@ -1022,7 +1035,7 @@ class _ChannelCategoryListState extends State<_ChannelCategoryList> {
               if (scroll.hasClients) scroll.jumpTo(0);
             },
           ),
-        const Divider(color: Colors.white24, height: 18),
+        Divider(color: context.skin.subtleBorder, height: 18),
         Expanded(
           child: options.isEmpty
               ? const Center(child: Text('No matching categories'))
@@ -1065,16 +1078,18 @@ class _ChannelCategoryListState extends State<_ChannelCategoryList> {
                             focusNode: node,
                             onPressed: () => widget.onSelect(option.$1),
                             style: TextButton.styleFrom(
-                              foregroundColor: Colors.white,
+                              foregroundColor: context.skin.text,
                               backgroundColor:
                                   node.hasFocus || option.$1 == widget.selected
-                                  ? const Color(0xff354962)
+                                  ? context.skin.active(const Color(0xff354962))
                                   : Colors.transparent,
                               shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
+                                borderRadius: BorderRadius.circular(
+                                  context.skin.radius(10),
+                                ),
                                 side: BorderSide(
                                   color: node.hasFocus
-                                      ? const Color(0xff9acaff)
+                                      ? context.skin.tint(0xff9acaff)
                                       : Colors.transparent,
                                 ),
                               ),
@@ -1091,14 +1106,16 @@ class _ChannelCategoryListState extends State<_ChannelCategoryList> {
                                 const SizedBox(width: 8),
                                 Text(
                                   widget.counts[option.$1]?.toString() ?? '?',
-                                  style: const TextStyle(color: Colors.white60),
+                                  style: TextStyle(
+                                    color: context.skin.ink(Colors.white60),
+                                  ),
                                 ),
                                 const SizedBox(width: 8),
                                 if (option.$1 == widget.selected)
-                                  const Icon(
+                                  Icon(
                                     Icons.check,
                                     size: 18,
-                                    color: Color(0xff9acaff),
+                                    color: context.skin.tint(0xff9acaff),
                                   ),
                               ],
                             ),
@@ -1109,11 +1126,14 @@ class _ChannelCategoryListState extends State<_ChannelCategoryList> {
                   },
                 ),
         ),
-        const Padding(
+        Padding(
           padding: EdgeInsets.only(top: 8),
           child: Text(
             'OK Select ? Back Channels',
-            style: TextStyle(fontSize: 11, color: Colors.white60),
+            style: TextStyle(
+              fontSize: 11,
+              color: context.skin.ink(Colors.white60),
+            ),
           ),
         ),
       ],
@@ -1218,22 +1238,25 @@ class _ChannelRowState extends State<_ChannelRow> {
       }
     },
     child: AnimatedContainer(
-      duration: const Duration(milliseconds: 150),
+      duration: context.skin.motion(150),
       curve: Curves.easeOut,
       margin: const EdgeInsets.only(bottom: 6),
       decoration: BoxDecoration(
-        color: focused ? const Color(0xff354962) : const Color(0xff242c36),
+        boxShadow: context.skin.shadow(focused),
+        color: focused
+            ? context.skin.active(const Color(0xff354962))
+            : context.skin.raised(0xff242c36),
         border: Border.all(
-          color: focused ? const Color(0xff9acaff) : Colors.transparent,
+          color: focused ? context.skin.tint(0xff9acaff) : Colors.transparent,
           width: 1.5,
         ),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(context.skin.radius(12)),
       ),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
           canRequestFocus: false,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(context.skin.radius(12)),
           onTap: widget.onSelect,
           onLongPress: widget.onActions,
           child: FutureBuilder<List<EpgProgramme>>(
@@ -1262,9 +1285,9 @@ class _ChannelRowState extends State<_ChannelRow> {
                         children: [
                           Text(
                             '${widget.number}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11,
-                              color: Colors.white60,
+                              color: context.skin.ink(Colors.white60),
                             ),
                           ),
                           const SizedBox(width: 10),
@@ -1282,10 +1305,10 @@ class _ChannelRowState extends State<_ChannelRow> {
                                   widget.item.name,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w600,
-                                    color: Colors.white,
+                                    color: context.skin.text,
                                   ),
                                 ),
                                 const SizedBox(height: 4),
@@ -1297,18 +1320,18 @@ class _ChannelRowState extends State<_ChannelRow> {
                                           : 'Programme information unavailable'),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 11,
-                                    color: Colors.white60,
+                                    color: context.skin.ink(Colors.white60),
                                   ),
                                 ),
                               ],
                             ),
                           ),
                           if (widget.current)
-                            const Icon(
+                            Icon(
                               Icons.play_circle_outline,
-                              color: Color(0xff9acaff),
+                              color: context.skin.tint(0xff9acaff),
                               size: 16,
                             ),
                         ],
@@ -1319,8 +1342,8 @@ class _ChannelRowState extends State<_ChannelRow> {
                       value: progress,
                       minHeight: 3,
                       borderRadius: BorderRadius.circular(3),
-                      color: const Color(0xff64b5f6),
-                      backgroundColor: Colors.white24,
+                      color: context.skin.accent,
+                      backgroundColor: context.skin.subtleBorder,
                     ),
                   ],
                 ),

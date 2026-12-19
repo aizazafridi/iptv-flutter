@@ -23,9 +23,15 @@ class ArchiveClient extends XtreamClient {
       );
   @override
   Future<dynamic> request({
+    dynamic Function(dynamic)? transform,
     String? action,
     Map<String, String> params = const {},
   }) async {
+    final response = _fixture(action);
+    return transform == null ? response : transform(response);
+  }
+
+  dynamic _fixture(String? action) {
     if (action == 'get_live_streams') {
       return [
         {'stream_id': 42, 'tv_archive': archive, 'tv_archive_duration': 7},

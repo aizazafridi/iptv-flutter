@@ -151,7 +151,7 @@ void main() {
     (t) async {
       await show(t, const Size(1280, 720), platform: TargetPlatform.windows);
       expect(find.text('Cloud Sync'), findsNothing);
-      await t.tap(find.text('Appearance'));
+      await t.tap(find.text('Themes & Appearance'));
       await t.pumpAndSettle();
       await t.tap(find.text('Color'));
       await t.pumpAndSettle();

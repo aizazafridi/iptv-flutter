@@ -83,7 +83,9 @@ void main() {
     await tester.tap(find.text('Recordings'));
     await tester.pumpAndSettle();
     expect(find.byType(RecordingsLibraryScreen), findsOneWidget);
-    expect(find.text('Live TV recordings'), findsOneWidget);
+    expect(find.text('All'), findsOneWidget);
+    expect(find.text('Live TV'), findsOneWidget);
+    expect(find.text('No saved recordings for this account.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     provider.dispose();
     await tester.runAsync(() => root.delete(recursive: true));

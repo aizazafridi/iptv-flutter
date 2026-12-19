@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'package:flutter/material.dart';
 import '../application/watch_history.dart';
 import '../domain/iptv_provider.dart';
@@ -122,7 +123,7 @@ class _LiteDetailsState extends State<LiteDetails> {
       ],
     );
     return ColoredBox(
-      color: const Color(0xff0d121b),
+      color: context.skin.canvas(0xff0d121b),
       child: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(18),
@@ -153,9 +154,9 @@ class _LiteDetailsState extends State<LiteDetails> {
               if (metadata.isNotEmpty)
                 Text(
                   metadata,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13,
-                    color: Color(0xffaab8c9),
+                    color: context.skin.dim(0xffaab8c9),
                   ),
                 ),
               const SizedBox(height: 8),

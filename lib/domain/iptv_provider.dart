@@ -21,6 +21,27 @@ abstract interface class IptvProvider {
   void dispose();
 }
 
+/// Providers that can stop a speculative full feed at the profile deadline.
+abstract interface class StartupCatalogProvider {
+  Future<List<ContentItem>> startupCatalog(ContentType type, Duration budget);
+}
+
+/// Only these immutable-by-convention IDs cross the feed worker boundary.
+typedef RecentVisibility = ({
+  Set<String> excludedTitles,
+  Set<String> excludedCategories,
+  Set<String>? allowedCategories,
+  bool requireCategory,
+});
+
+abstract interface class RecentFeedProvider {
+  Future<List<ContentItem>> recentFeed(
+    ContentType type,
+    Duration budget,
+    RecentVisibility visibility,
+  );
+}
+
 /// Optional archive capability; other provider implementations remain independent.
 abstract interface class CatchUpProvider {
   Future<bool> supportsCatchUp(ContentItem channel);

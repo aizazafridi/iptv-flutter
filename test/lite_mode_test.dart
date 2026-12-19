@@ -142,8 +142,8 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Appearance'));
-      await tester.tap(find.text('Appearance'));
+      await tester.ensureVisible(find.text('Themes & Appearance'));
+      await tester.tap(find.text('Themes & Appearance'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Browsing mode'));
       await tester.pumpAndSettle();

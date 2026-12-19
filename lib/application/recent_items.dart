@@ -24,11 +24,53 @@ class CategoryOrder {
 
 /// Recently added spans all categories. Unknown dates cannot establish recency.
 List<ContentItem> recentlyAdded(List<ContentItem> catalog) {
-  final items = catalog.where((item) => item.addedAt != null).toList();
-  items.sort((a, b) {
+  final newest = _RecentTitles();
+  for (final item in catalog) {
+    newest.add(item);
+  }
+  return newest.items;
+}
+
+/// Keep only the best 25 candidates, even for a very large provider feed.
+class _RecentTitles {
+  final items = <ContentItem>[];
+  final _ids = <String>{};
+
+  int _compare(ContentItem a, ContentItem b) {
     final date = b.addedAt!.compareTo(a.addedAt!);
     return date == 0 ? a.id.compareTo(b.id) : date;
-  });
-  final seen = <String>{};
-  return items.where((item) => seen.add(item.id)).take(25).toList();
+  }
+
+  void add(ContentItem item) {
+    if (item.addedAt == null ||
+        (items.length == 25 && _compare(item, items.last) >= 0)) {
+      return;
+    }
+    if (_ids.contains(item.id)) {
+      final old = items.indexWhere((entry) => entry.id == item.id);
+      if (_compare(item, items[old]) >= 0) return;
+      items.removeAt(old);
+    }
+    var low = 0, high = items.length;
+    while (low < high) {
+      final mid = (low + high) ~/ 2;
+      if (_compare(item, items[mid]) < 0) {
+        high = mid;
+      } else {
+        low = mid + 1;
+      }
+    }
+    items.insert(low, item);
+    _ids.add(item.id);
+    if (items.length > 25) _ids.remove(items.removeLast().id);
+  }
+}
+
+Future<List<ContentItem>> prepareRecentTitles(List<ContentItem> catalog) async {
+  final newest = _RecentTitles();
+  for (var i = 0; i < catalog.length; i++) {
+    if (i > 0 && i % 512 == 0) await Future<void>.delayed(Duration.zero);
+    newest.add(catalog[i]);
+  }
+  return newest.items;
 }

@@ -40,6 +40,15 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         driveAuthorization = DriveAuthorization(this, flutterEngine.dartExecutor.binaryMessenger)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "streamora/recordings")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "availableBytes") {
+                    Thread {
+                        val space = runCatching { filesDir.usableSpace }.getOrNull()
+                        runOnUiThread { result.success(space) }
+                    }.start()
+                } else result.notImplemented()
+            }
         multiViewChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "streamora/multiview")
         multiViewChannel?.setMethodCallHandler { call, result ->
             when (call.method) {

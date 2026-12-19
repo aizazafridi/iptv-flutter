@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'cast_wikipedia_dialog.dart';
 import 'artwork_retry.dart';
 import 'details_title.dart';
@@ -151,9 +152,9 @@ class _CinematicMovieDetailsState extends State<CinematicMovieDetails> {
   Widget ratingBadge(String text, Color color, double scale) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
     decoration: BoxDecoration(
-      color: const Color(0xb31a202b),
-      borderRadius: BorderRadius.circular(5),
-      border: Border.all(color: Colors.white24),
+      color: context.skin.panel(0xb31a202b),
+      borderRadius: BorderRadius.circular(context.skin.radius(5)),
+      border: Border.all(color: context.skin.subtleBorder),
     ),
     child: Text(
       text,
@@ -184,7 +185,7 @@ class _CinematicMovieDetailsState extends State<CinematicMovieDetails> {
           Text(
             value,
             style: TextStyle(
-              color: Colors.white,
+              color: context.skin.text,
               fontSize: 18 * scale,
               fontWeight: FontWeight.w500,
             ),
@@ -326,9 +327,9 @@ class _CinematicMovieDetailsState extends State<CinematicMovieDetails> {
         icon: Icon(icon, size: 20),
         label: Text(label),
         style: TextButton.styleFrom(
-          foregroundColor: Colors.white,
-          disabledForegroundColor: Colors.white30,
-          backgroundColor: const Color(0xb32a2e36),
+          foregroundColor: context.skin.text,
+          disabledForegroundColor: context.skin.ink(Colors.white30),
+          backgroundColor: context.skin.raised(0xb32a2e36),
           minimumSize: const Size(0, 42),
           textStyle: TextStyle(
             fontSize:
@@ -336,7 +337,9 @@ class _CinematicMovieDetailsState extends State<CinematicMovieDetails> {
             fontWeight: FontWeight.w500,
           ),
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(context.skin.radius(7)),
+          ),
         ),
       );
   void showMoreInfo() => showDialog<void>(
@@ -348,12 +351,12 @@ class _CinematicMovieDetailsState extends State<CinematicMovieDetails> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              Text(
                 'Movie Details',
                 style: TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.w600,
-                  color: Colors.white,
+                  color: context.skin.text,
                 ),
               ),
               const SizedBox(height: 12),
@@ -423,23 +426,23 @@ class _CinematicMovieDetailsState extends State<CinematicMovieDetails> {
       data: Theme.of(context).copyWith(
         textButtonTheme: TextButtonThemeData(
           style: ButtonStyle(
-            animationDuration: const Duration(milliseconds: 240),
+            animationDuration: context.skin.motion(240),
             overlayColor: WidgetStateProperty.resolveWith(
               (states) => states.contains(WidgetState.focused)
-                  ? const Color(0x66529cff)
-                  : Colors.white10,
+                  ? context.skin.tint(0x66529cff)
+                  : context.skin.ink(Colors.white10),
             ),
           ),
         ),
         filledButtonTheme: FilledButtonThemeData(
           style: ButtonStyle(
-            animationDuration: const Duration(milliseconds: 240),
-            overlayColor: const WidgetStatePropertyAll(Color(0x33529cff)),
+            animationDuration: context.skin.motion(240),
+            overlayColor: WidgetStatePropertyAll(context.skin.tint(0x33529cff)),
             side: WidgetStateProperty.resolveWith(
               (states) => BorderSide(
                 color: states.contains(WidgetState.focused)
-                    ? const Color(0xff64b5f6)
-                    : Colors.white54,
+                    ? context.skin.accent
+                    : context.skin.mutedText,
                 width: 2,
               ),
             ),
@@ -448,7 +451,7 @@ class _CinematicMovieDetailsState extends State<CinematicMovieDetails> {
         textTheme: Theme.of(context).textTheme.apply(fontFamily: 'Roboto'),
       ),
       child: ColoredBox(
-        color: const Color(0xff090b10),
+        color: context.skin.canvas(0xff090b10),
         child: Stack(
           children: [
             if (image != null)
@@ -480,9 +483,9 @@ class _CinematicMovieDetailsState extends State<CinematicMovieDetails> {
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     colors: [
-                      const Color(0xff090b10),
-                      const Color(0xf0090b10),
-                      const Color(0x33090b10),
+                      context.skin.canvas(0xff090b10),
+                      context.skin.canvas(0xf0090b10),
+                      context.skin.canvas(0x33090b10),
                     ],
                     stops: const [0, .36, 1],
                   ),
@@ -495,7 +498,10 @@ class _CinematicMovieDetailsState extends State<CinematicMovieDetails> {
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [Colors.transparent, const Color(0xff090b10)],
+                    colors: [
+                      Colors.transparent,
+                      context.skin.canvas(0xff090b10),
+                    ],
                     stops: const [.3, .94],
                   ),
                 ),
@@ -531,7 +537,7 @@ class _CinematicMovieDetailsState extends State<CinematicMovieDetails> {
                                   ].where((s) => s.isNotEmpty).join(' \u00b7 '),
                                   style: TextStyle(
                                     fontSize: 16.5 * scale,
-                                    color: const Color(0xffb7bcc6),
+                                    color: context.skin.dim(0xffb7bcc6),
                                     fontWeight: FontWeight.w400,
                                   ),
                                 ),
@@ -580,7 +586,7 @@ class _CinematicMovieDetailsState extends State<CinematicMovieDetails> {
                                   style: TextStyle(
                                     fontSize: 20 * scale,
                                     height: 1.4,
-                                    color: const Color(0xffb7bcc6),
+                                    color: context.skin.dim(0xffb7bcc6),
                                   ),
                                 ),
                                 const SizedBox(height: 18),
@@ -619,10 +625,12 @@ class _CinematicMovieDetailsState extends State<CinematicMovieDetails> {
                                               : 'Play Movie',
                                         ),
                                         style: FilledButton.styleFrom(
-                                          backgroundColor: Colors.white,
-                                          foregroundColor: const Color(
-                                            0xff090b10,
-                                          ),
+                                          backgroundColor: context.skin
+                                              .highlight(Colors.white),
+                                          foregroundColor: context.skin
+                                              .foreground(
+                                                const Color(0xff090b10),
+                                              ),
                                           padding: const EdgeInsets.symmetric(
                                             horizontal: 16,
                                             vertical: 8,
@@ -640,8 +648,10 @@ class _CinematicMovieDetailsState extends State<CinematicMovieDetails> {
                                               7,
                                             ),
                                           ),
-                                          side: const BorderSide(
-                                            color: Colors.white70,
+                                          side: BorderSide(
+                                            color: context.skin.ink(
+                                              Colors.white70,
+                                            ),
                                             width: 2,
                                           ),
                                         ),
@@ -658,8 +668,10 @@ class _CinematicMovieDetailsState extends State<CinematicMovieDetails> {
                                         item: info.item,
                                         showLabel: true,
                                         style: TextButton.styleFrom(
-                                          foregroundColor: Colors.white,
-                                          backgroundColor: const Color(
+                                          foregroundColor: context.skin.ink(
+                                            Colors.white,
+                                          ),
+                                          backgroundColor: context.skin.raised(
                                             0xb32a2e36,
                                           ),
                                           minimumSize: const Size(0, 42),
@@ -717,8 +729,10 @@ class _CinematicMovieDetailsState extends State<CinematicMovieDetails> {
                                                         .inMilliseconds)
                                                 .clamp(0, 1),
                                         minHeight: 3,
-                                        color: const Color(0xff64b5f6),
-                                        backgroundColor: Colors.white24,
+                                        color: context.skin.accent,
+                                        backgroundColor: context.skin.ink(
+                                          Colors.white24,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -789,13 +803,16 @@ class _CinematicMovieDetailsState extends State<CinematicMovieDetails> {
                                       style:
                                           TextButton.styleFrom(
                                             padding: const EdgeInsets.all(3),
-                                            foregroundColor: Colors.white,
-                                            animationDuration: const Duration(
-                                              milliseconds: 170,
+                                            foregroundColor: context.skin.ink(
+                                              Colors.white,
                                             ),
+                                            animationDuration: context.skin
+                                                .motion(170),
                                             shape: RoundedRectangleBorder(
                                               borderRadius:
-                                                  BorderRadius.circular(8),
+                                                  BorderRadius.circular(
+                                                    context.skin.radius(8),
+                                                  ),
                                             ),
                                           ).copyWith(
                                             side:
@@ -805,7 +822,7 @@ class _CinematicMovieDetailsState extends State<CinematicMovieDetails> {
                                                         states.contains(
                                                           WidgetState.focused,
                                                         )
-                                                        ? const Color(
+                                                        ? context.skin.tint(
                                                             0xff64b5f6,
                                                           )
                                                         : Colors.transparent,
@@ -814,19 +831,16 @@ class _CinematicMovieDetailsState extends State<CinematicMovieDetails> {
                                                 ),
                                           ),
                                       onPressed: () async {
-                                        if (!await requestTitleAccess(
-                                              context,
-                                              widget.provider,
-                                              item,
-                                            ) ||
-                                            !context.mounted) {
-                                          return;
-                                        }
-                                        await Navigator.of(context).push(
-                                          SmoothPageRoute<void>(
-                                            builder: (_) => DetailsScreen(
-                                              provider: widget.provider,
-                                              item: item,
+                                        await withTitleAccess(
+                                          context,
+                                          widget.provider,
+                                          item,
+                                          () => Navigator.of(context).push(
+                                            SmoothPageRoute<void>(
+                                              builder: (_) => DetailsScreen(
+                                                provider: widget.provider,
+                                                item: item,
+                                              ),
                                             ),
                                           ),
                                         );
@@ -874,7 +888,7 @@ class _CinematicMovieDetailsState extends State<CinematicMovieDetails> {
               top: 8,
               left: 12,
               child: BackButton(
-                color: Colors.white,
+                color: context.skin.text,
                 onPressed: () => Navigator.of(context).maybePop(),
               ),
             ),
@@ -909,22 +923,22 @@ class CastCreditCard extends StatelessWidget {
         builder: (context) => GestureDetector(
           onTap: () => showCastWikipedia(context, credit),
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 240),
+            duration: context.skin.motion(240),
             curve: Curves.easeOutCubic,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
               color: Focus.of(context).hasFocus
-                  ? const Color(0xff354962)
-                  : const Color(0xaa262d37),
-              borderRadius: BorderRadius.circular(9),
+                  ? context.skin.active(const Color(0xff354962))
+                  : context.skin.raised(0xaa262d37),
+              borderRadius: BorderRadius.circular(context.skin.radius(9)),
               border: Border.all(
                 color: Focus.of(context).hasFocus
-                    ? const Color(0xff64b5f6)
+                    ? context.skin.accent
                     : Colors.transparent,
               ),
             ),
             child: DefaultTextStyle.merge(
-              style: const TextStyle(color: Colors.white, fontSize: 13),
+              style: TextStyle(color: context.skin.text, fontSize: 13),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
@@ -932,13 +946,13 @@ class CastCreditCard extends StatelessWidget {
                     child: Container(
                       width: 64,
                       height: 64,
-                      color: const Color(0xff202733),
+                      color: context.skin.panel(0xff202733),
                       child: credit.photo == null
-                          ? const ColoredBox(
-                              color: Color(0xff202733),
+                          ? ColoredBox(
+                              color: context.skin.panel(0xff202733),
                               child: Icon(
                                 Icons.person_outline,
-                                color: Colors.white54,
+                                color: context.skin.mutedText,
                                 size: 32,
                               ),
                             )
@@ -947,11 +961,12 @@ class CastCreditCard extends StatelessWidget {
                               kind: ArtworkKind.cast,
                               fit: BoxFit.cover,
                               alignment: const Alignment(0, -0.6),
-                              placeholder: (_, _) =>
-                                  const ColoredBox(color: Color(0xff202733)),
-                              errorWidget: (_, _, _) => const Icon(
+                              placeholder: (_, _) => ColoredBox(
+                                color: context.skin.panel(0xff202733),
+                              ),
+                              errorWidget: (_, _, _) => Icon(
                                 Icons.person_outline,
-                                color: Colors.white54,
+                                color: context.skin.mutedText,
                                 size: 32,
                               ),
                             ),
@@ -968,7 +983,10 @@ class CastCreditCard extends StatelessWidget {
                     credit.role,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 10, color: Colors.white54),
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: context.skin.mutedText,
+                    ),
                   ),
                 ],
               ),

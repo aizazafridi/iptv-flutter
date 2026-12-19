@@ -1,3 +1,4 @@
+import '../application/theme_preferences.dart';
 import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../domain/models.dart';
@@ -28,6 +29,7 @@ class LocalSyncAdapter {
     'music',
     'sports_favorites_v1',
     'category_locks',
+    'appearance',
     'app_card_views',
     'subtitle_appearance',
     'trailer_reminders',
@@ -90,6 +92,16 @@ class LocalSyncAdapter {
       if (!allowed(entry.key)) continue;
       if (entry.key.contains(':') &&
           !ids.contains(entry.key.substring(entry.key.lastIndexOf(':') + 1))) {
+        continue;
+      }
+      if (entry.key.startsWith('appearance:')) {
+        try {
+          result[entry.key] = ThemePreferences.decode(
+            jsonDecode(entry.value),
+          ).toJson();
+        } on FormatException {
+          result[entry.key] = const ThemePreferences().toJson();
+        }
         continue;
       }
       result[entry.key] = scalar(entry.key)
@@ -454,7 +466,11 @@ class LocalSyncAdapter {
         } else {
           await storage.write(
             key: key,
-            value: scalar(key) ? next[key] as String : jsonEncode(next[key]),
+            value: key.startsWith('appearance:')
+                ? jsonEncode(ThemePreferences.decode(next[key]).toJson())
+                : scalar(key)
+                ? next[key] as String
+                : jsonEncode(next[key]),
           );
         }
       }

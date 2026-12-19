@@ -182,12 +182,18 @@ class TrailerReminders extends ChangeNotifier {
       }
     }
   });
+  bool get needsAvailabilityCheck => _items.any(
+    (movie) =>
+        preferences(movie.id).availability &&
+        !_events.contains('available:${movie.id}'),
+  );
+
   Future<void> checkCatalog(
     IptvProvider provider,
     List<ContentItem> catalog,
   ) async {
     await load();
-    if (_items.isEmpty) return;
+    if (!needsAvailabilityCheck) return;
     final locks = CategoryLocks.forProvider(provider);
     await locks.load();
     if (locks.kidsProfile) return;
@@ -197,7 +203,9 @@ class TrailerReminders extends ChangeNotifier {
     );
     final ids = <int>{};
     final titles = <String, List<ContentItem>>{};
-    for (final item in visible) {
+    for (var i = 0; i < visible.length; i++) {
+      if (i > 0 && i % 256 == 0) await Future<void>.delayed(Duration.zero);
+      final item = visible[i];
       if (item.type != ContentType.movies) continue;
       if (item.tmdbId != null) ids.add(item.tmdbId!);
       titles.putIfAbsent(catalogMovieTitle(item.name), () => []).add(item);

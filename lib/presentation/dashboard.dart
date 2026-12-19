@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'music_videos_screen.dart';
 import 'radio_screen.dart';
 import '../application/radio_playback_service.dart';
@@ -23,6 +24,7 @@ import 'weather_panel.dart';
 import '../data/last_live_channel.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import '../application/session.dart';
 import '../application/appearance.dart';
 import '../application/watch_history.dart';
@@ -35,16 +37,54 @@ import 'browse_screen.dart';
 import 'details_screen.dart';
 import 'player_screen.dart';
 import 'recordings_library_screen.dart';
-import 'lock_password_dialog.dart';
 import 'title_access.dart';
 import 'universal_search_screen.dart';
 import 'smooth_page_route.dart';
 
-const _accent = Color(0xff64b5f6);
+/// Track the work requested by the mounted dashboard, including cards and
+/// guides built only after their parent rows arrive. Never retry a request
+/// here or hold the profile screen indefinitely for an unavailable service.
+class DashboardStartup {
+  final _pending = <Future<void>>[];
+  bool _closed = false;
+
+  void track(Future<Object?> request) {
+    if (_closed) return;
+    late final Future<void> painted;
+    painted = request.then<void>((_) {}, onError: (Object _) {}).then((
+      _,
+    ) async {
+      if (!_closed) await WidgetsBinding.instance.endOfFrame;
+      _pending.remove(painted);
+    });
+    _pending.add(painted);
+  }
+
+  Future<void> finish({
+    Duration budget = const Duration(milliseconds: 1200),
+  }) async {
+    Future<void> settle() async {
+      while (!_closed && _pending.isNotEmpty) {
+        final batch = _pending.toList();
+        _pending.clear();
+        await Future.wait(batch);
+      }
+    }
+
+    try {
+      await settle().timeout(budget, onTimeout: () {});
+    } finally {
+      _closed = true;
+      _pending.clear();
+    }
+  }
+}
 
 class StreamoraDashboard extends StatefulWidget {
   final TrailersRepository? trailersRepository;
   final Session session;
+  final bool preparing;
+  final DashboardStartup? startup;
   final AppAppearance appearance;
   final VoidCallback onSettings;
   final List<Widget> headerActions;
@@ -52,6 +92,8 @@ class StreamoraDashboard extends StatefulWidget {
     super.key,
     this.trailersRepository,
     required this.session,
+    this.preparing = false,
+    this.startup,
     required this.appearance,
     required this.onSettings,
     this.headerActions = const [],
@@ -83,6 +125,7 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
       });
   Timer? refresh;
   int guideVersion = 0;
+  final _featureRevision = ValueNotifier<int>(0);
   bool loadingGuide = false;
   final musicCatalog = GlobalKey<MusicVideosScreenState>();
   final radioCatalog = GlobalKey<RadioScreenState>();
@@ -119,7 +162,9 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
   void openMovies() {
     musicActive = false;
     radioActive = false;
-    seriesFade.forward(from: 0);
+    seriesFade
+      ..duration = context.skin.motion(220)
+      ..forward(from: 0);
     setState(() {
       trailersActive = false;
       moviesActive = true;
@@ -136,7 +181,9 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
   void openSeries() {
     musicActive = false;
     radioActive = false;
-    seriesFade.forward(from: 0);
+    seriesFade
+      ..duration = context.skin.motion(220)
+      ..forward(from: 0);
     setState(() {
       trailersActive = false;
       seriesActive = true;
@@ -459,9 +506,9 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) navNode('Home').requestFocus();
-    });
+    if (!widget.preparing) focusHomeAfterLayout();
+    widget.startup?.track(watching);
+    widget.startup?.track(live);
     widget.session.addListener(companionSessionChanged);
     history.addListener(historyChanged);
     parental.addListener(historyChanged);
@@ -471,6 +518,18 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
     refresh = Timer.periodic(const Duration(minutes: 1), (_) {
       guides.clear();
       if (featured != null) unawaited(selectFeature(featured!));
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant StreamoraDashboard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.preparing && !widget.preparing) focusHomeAfterLayout();
+  }
+
+  void focusHomeAfterLayout() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !widget.preparing) navNode('Home').requestFocus();
     });
   }
 
@@ -492,6 +551,7 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
     contentScroll.dispose();
     refresh?.cancel();
     seriesFade.dispose();
+    _featureRevision.dispose();
     history.removeListener(historyChanged);
     parental.removeListener(historyChanged);
     unawaited(companion?.stop());
@@ -557,21 +617,21 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
 
   Future<void> selectFeature(ContentItem item) async {
     final version = ++guideVersion;
-    setState(() {
-      featured = item;
-      programmes = [];
-      loadingGuide = true;
-    });
+    featured = item;
+    programmes = [];
+    loadingGuide = true;
+    _featureRevision.value++;
     try {
-      final guide = await channelGuide(item);
-      if (mounted && version == guideVersion) {
-        setState(() => programmes = guide);
-      }
+      final request = channelGuide(item);
+      widget.startup?.track(request);
+      final guide = await request;
+      if (mounted && version == guideVersion) programmes = guide;
     } catch (_) {
       /* The channel remains available when its guide is missing. */
     } finally {
       if (mounted && version == guideVersion) {
-        setState(() => loadingGuide = false);
+        loadingGuide = false;
+        _featureRevision.value++;
       }
     }
   }
@@ -605,20 +665,20 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
     bool multiview = false,
     VoidCallback? onPresented,
   }) async {
-    if (!await requestTitleAccess(context, provider, item) || !mounted) return;
-    final locks = CategoryLocks.forProvider(provider);
-    await locks.load();
-    if (!mounted) return;
-    if (item.categoryId != null) {
-      final category = Category(item.categoryId!, '', item.type);
-      if (locks.isLocked(category)) {
-        final pin = await showDialog<String>(
-          context: context,
-          builder: (_) => LockPasswordDialog(locks: locks),
-        );
-        if (!mounted || pin == null || !locks.unlock(category, pin)) return;
-      }
-    }
+    await withTitleAccess(
+      context,
+      provider,
+      item,
+      () => openAuthorized(item, autoPlay, multiview, onPresented),
+    );
+  }
+
+  Future<void> openAuthorized(
+    ContentItem item,
+    bool autoPlay,
+    bool multiview,
+    VoidCallback? onPresented,
+  ) async {
     if (item.type != ContentType.live) {
       await push(
         DetailsScreen(provider: provider, item: item, autoPlay: autoPlay),
@@ -678,29 +738,8 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
       ],
     ),
   );
-  Future<void> recordings() async {
-    const type = ContentType.live;
-    final locks = CategoryLocks.forProvider(provider);
-    await locks.load();
-    final category = CategoryLocks.recordingsCategory(type);
-    if (!mounted) return;
-    if (locks.hidden(category)) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('This category is hidden.')));
-      return;
-    }
-    if (locks.isLocked(category)) {
-      final pin = await showDialog<String>(
-        context: context,
-        builder: (_) => LockPasswordDialog(locks: locks),
-      );
-      if (!mounted || pin == null || !locks.unlock(category, pin)) return;
-    }
-    if (mounted) {
-      await push(RecordingsLibraryScreen(provider: provider, type: type));
-    }
-  }
+  Future<void> recordings() =>
+      RecordingsLibraryScreen.open(context, provider, push);
 
   Future<void> guide() =>
       push(LiveTvLaunchScreen(provider: provider, openGuide: true));
@@ -739,7 +778,7 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
             label: expanded ? null : title,
             child: TextButton(
               focusNode: navNode(title),
-              autofocus: title == 'Home',
+              autofocus: !widget.preparing && title == 'Home',
               onFocusChange: (focused) {
                 if (focused) {
                   lastNav = title;
@@ -757,28 +796,38 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
                   TextButton.styleFrom(
                     alignment: Alignment.centerLeft,
                     padding: const EdgeInsets.symmetric(horizontal: 12),
-                    foregroundColor: Colors.white70,
+                    foregroundColor: context.skin.secondaryText,
                     backgroundColor: selected
-                        ? Colors.white.withValues(alpha: .06)
+                        ? context.skin.text.withValues(alpha: .06)
                         : Colors.transparent,
                     minimumSize: const Size(double.infinity, 40),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(
+                        context.skin.radius(8),
+                      ),
                     ),
                   ).copyWith(
                     foregroundColor: WidgetStateProperty.resolveWith(
                       (states) => states.contains(WidgetState.focused)
-                          ? _accent
+                          ? context.skin.prefs.originalColors
+                                ? context.skin.accent
+                                : context.skin.label
                           : selected
-                          ? Colors.white
-                          : Colors.white70,
+                          ? context.skin.prefs.originalColors
+                                ? Colors.white
+                                : context.skin.selectedIcon
+                          : context.skin.secondaryText,
                     ),
                     overlayColor: const WidgetStatePropertyAll(
                       Colors.transparent,
                     ),
                     backgroundColor: WidgetStateProperty.resolveWith(
                       (states) => states.contains(WidgetState.focused)
-                          ? Colors.white.withValues(alpha: .08)
+                          ? context.skin.active(
+                              Colors.white.withValues(alpha: .08),
+                            )
+                          : selected && !context.skin.prefs.originalColors
+                          ? context.skin.hover
                           : Colors.transparent,
                     ),
                   ),
@@ -813,8 +862,8 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
           padding: const EdgeInsets.fromLTRB(18, 5, 12, 2),
           child: Text(
             label.toUpperCase(),
-            style: const TextStyle(
-              color: Colors.white38,
+            style: TextStyle(
+              color: context.skin.disabledText,
               fontSize: 10,
               fontWeight: FontWeight.w600,
               letterSpacing: 1.1,
@@ -846,7 +895,7 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
         duration: Duration.zero,
         curve: Curves.easeOutCubic,
         width: expanded ? 230 : 72,
-        color: const Color(0xff0b0d11),
+        color: context.skin.base(const Color(0xff0b0d11), context.skin.sidebar),
         child: Column(
           children: [
             SizedBox(
@@ -854,15 +903,15 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
               child: Center(
                 child: Text(
                   expanded ? 'Streamora' : 'S',
-                  style: const TextStyle(
-                    color: _accent,
+                  style: TextStyle(
+                    color: context.skin.accent,
                     fontSize: 20,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
               ),
             ),
-            const Divider(height: 1, color: Colors.white10),
+            Divider(height: 1, color: context.skin.ink(Colors.white10)),
             Expanded(
               child: navigationItems([
                 sectionHeading('Main', expanded),
@@ -973,9 +1022,9 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
         key: const ValueKey('dashboard-on-now'),
         height: livePanelHeight,
         decoration: BoxDecoration(
-          color: const Color(0xff171f2b),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: Colors.white10),
+          color: context.skin.panel(0xff171f2b),
+          borderRadius: BorderRadius.circular(context.skin.radius(16)),
+          border: Border.all(color: context.skin.ink(Colors.white10)),
         ),
         child: Focus(
           canRequestFocus: false,
@@ -995,6 +1044,8 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
           },
           child: OnNowPanel(
             entryFocusNode: onNowFocus,
+            loadGuide: channelGuide,
+            onInitialLoad: widget.startup?.track,
             embedded: true,
             provider: provider,
             onOpen: selectFeature,
@@ -1007,9 +1058,11 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
         builder: (context, child) => DecoratedBox(
           position: DecorationPosition.foreground,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(context.skin.radius(16)),
             border: Border.all(
-              color: onNowFocus.hasFocus ? _accent : Colors.transparent,
+              color: onNowFocus.hasFocus
+                  ? context.skin.accent
+                  : Colors.transparent,
               width: 2,
             ),
           ),
@@ -1034,15 +1087,18 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
 
   Widget feature() => ListenableBuilder(
     listenable: liveFocus,
-    child: featureContent(),
+    child: ListenableBuilder(
+      listenable: _featureRevision,
+      builder: (_, _) => featureContent(),
+    ),
     builder: (context, child) => AnimatedContainer(
       key: const ValueKey('dashboard-live-focus-border'),
-      duration: const Duration(milliseconds: 240),
+      duration: context.skin.motion(240),
       curve: Curves.easeOutCubic,
       foregroundDecoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(context.skin.radius(16)),
         border: Border.all(
-          color: liveFocus.hasFocus ? _accent : Colors.transparent,
+          color: liveFocus.hasFocus ? context.skin.accent : Colors.transparent,
           width: 2,
         ),
       ),
@@ -1063,11 +1119,14 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
       height: livePanelHeight,
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xff1c334f), Color(0xff132135)],
+        gradient: LinearGradient(
+          colors: [
+            context.skin.active(const Color(0xff1c334f)),
+            context.skin.panel(0xff132135),
+          ],
         ),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white10),
+        borderRadius: BorderRadius.circular(context.skin.radius(16)),
+        border: Border.all(color: context.skin.ink(Colors.white10)),
       ),
       child: Row(
         children: [
@@ -1076,9 +1135,9 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Row(
+                Row(
                   children: [
-                    Icon(Icons.circle, size: 7, color: Colors.redAccent),
+                    Icon(Icons.circle, size: 7, color: context.skin.live),
                     SizedBox(width: 7),
                     Text(
                       'LIVE TV',
@@ -1094,7 +1153,10 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
                   item?.name ?? 'Live TV',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  style: TextStyle(
+                    color: context.skin.secondaryText,
+                    fontSize: 12,
+                  ),
                 ),
                 const SizedBox(height: 5),
                 Text(
@@ -1114,8 +1176,8 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
                   LinearProgressIndicator(
                     value: fraction,
                     minHeight: 3,
-                    color: _accent,
-                    backgroundColor: Colors.white12,
+                    color: context.skin.accent,
+                    backgroundColor: context.skin.ink(Colors.white12),
                   ),
                 const SizedBox(height: 12),
                 Focus(
@@ -1144,8 +1206,10 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
                         ? () => browse(ContentType.live)
                         : () => openItem(item),
                     style: FilledButton.styleFrom(
-                      backgroundColor: _accent,
-                      foregroundColor: Colors.black,
+                      backgroundColor: context.skin.accent,
+                      foregroundColor: context.skin.prefs.originalColors
+                          ? Colors.black
+                          : context.skin.onAccent,
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                     ),
                     icon: const Icon(Icons.play_arrow, size: 20),
@@ -1172,23 +1236,27 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
                       key: const ValueKey('dashboard-channel-artwork'),
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: .06),
-                        borderRadius: BorderRadius.circular(14),
+                        color: context.skin
+                            .ink(Colors.white)
+                            .withValues(alpha: .06),
+                        borderRadius: BorderRadius.circular(
+                          context.skin.radius(14),
+                        ),
                       ),
                       child: item?.artwork == null
-                          ? const Icon(
+                          ? Icon(
                               Icons.live_tv_rounded,
                               size: 48,
-                              color: Colors.white54,
+                              color: context.skin.mutedText,
                             )
                           : SharedArtworkImage(
                               kind: ArtworkKind.poster,
                               imageUrl: item!.artwork.toString(),
                               fit: BoxFit.contain,
-                              errorWidget: (_, _, _) => const Icon(
+                              errorWidget: (_, _, _) => Icon(
                                 Icons.live_tv_rounded,
                                 size: 48,
-                                color: Colors.white54,
+                                color: context.skin.mutedText,
                               ),
                             ),
                     ),
@@ -1271,11 +1339,11 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
           ),
           const SizedBox(height: 8),
           if (entries.isEmpty)
-            const Padding(
+            Padding(
               padding: EdgeInsets.symmetric(vertical: 20),
               child: Text(
                 'Your unfinished movies and episodes will appear here.',
-                style: TextStyle(color: Colors.white54),
+                style: TextStyle(color: context.skin.mutedText),
               ),
             )
           else
@@ -1283,6 +1351,7 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
               height: 160,
               child: ListView.separated(
                 key: const PageStorageKey('dashboard-history'),
+                scrollCacheExtent: ScrollCacheExtent.pixels(64),
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.all(5),
                 itemCount: entries.length,
@@ -1314,6 +1383,7 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
                       return KeyEventResult.ignored;
                     },
                     child: _DashboardTitleCard(
+                      onInitialLoad: widget.startup?.track,
                       key: ValueKey('${entry.item.type}:${entry.item.id}'),
                       item: entry.item,
                       onTap: () => openItem(entry.item),
@@ -1369,17 +1439,17 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
           focusNode: searchFocus,
           onPressed: search,
           style: ButtonStyle(
-            foregroundColor: const WidgetStatePropertyAll(Colors.white),
+            foregroundColor: WidgetStatePropertyAll(context.skin.text),
             backgroundColor: WidgetStateProperty.resolveWith(
               (states) => states.contains(WidgetState.focused)
-                  ? const Color(0xff284f77)
+                  ? context.skin.active(const Color(0xff284f77))
                   : Colors.transparent,
             ),
             side: WidgetStateProperty.resolveWith(
               (states) => BorderSide(
                 color: states.contains(WidgetState.focused)
-                    ? _accent
-                    : Colors.white24,
+                    ? context.skin.accent
+                    : context.skin.subtleBorder,
               ),
             ),
           ),
@@ -1439,6 +1509,7 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
   Widget buildDashboard(BuildContext context) => PopScope(
     canPop: false,
     onPopInvokedWithResult: (didPop, result) {
+      if (widget.preparing) return;
       if (!didPop && (trailersActive || musicActive || radioActive)) {
         openHome();
         return;
@@ -1466,12 +1537,21 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
       }
     },
     child: DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topRight,
-          end: Alignment.bottomLeft,
-          colors: [Color(0xff17273b), Color(0xff0f1520), Color(0xff090d14)],
-        ),
+      decoration: BoxDecoration(
+        color: context.skin.background,
+        gradient: switch (context.skin.prefs['backgroundStyle']) {
+          'solid' || 'ambient' => null,
+          'gradient' => context.skin.gradient,
+          _ => LinearGradient(
+            begin: Alignment.topRight,
+            end: Alignment.bottomLeft,
+            colors: [
+              context.skin.panel(0xff17273b),
+              context.skin.canvas(0xff0f1520),
+              context.skin.canvas(0xff090d14),
+            ],
+          ),
+        },
       ),
       child: Stack(
         children: [
@@ -1533,6 +1613,7 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
                                   ),
                                   child: SeriesCatalogScreen(
                                     key: seriesCatalog,
+                                    active: seriesActive,
                                     provider: provider,
                                     onNavigation: () =>
                                         navNode('Series').requestFocus(),
@@ -1552,6 +1633,7 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
                                   ),
                                   child: SeriesCatalogScreen(
                                     key: movieCatalog,
+                                    active: moviesActive,
                                     type: ContentType.movies,
                                     provider: provider,
                                     onNavigation: () =>
@@ -1605,7 +1687,9 @@ class _DashboardTitleCard extends StatefulWidget {
   final double? progress;
   final VoidCallback onTap;
   final VoidCallback? onRemove;
+  final ValueChanged<Future<Object?>>? onInitialLoad;
   const _DashboardTitleCard({
+    this.onInitialLoad,
     super.key,
     required this.item,
     required this.metadata,
@@ -1631,22 +1715,29 @@ class _DashboardTitleCardState extends State<_DashboardTitleCard> {
     width: 220,
     child: AnimatedScale(
       alignment: Alignment.centerLeft,
-      scale: focused && !MediaQuery.disableAnimationsOf(context) ? 1.04 : 1,
-      duration: const Duration(milliseconds: 240),
+      scale: focused && !MediaQuery.disableAnimationsOf(context)
+          ? context.skin.zoom(1.04)
+          : 1,
+      duration: context.skin.motion(240),
       curve: Curves.easeOutCubic,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 240),
+        duration: context.skin.motion(240),
         curve: Curves.easeOutCubic,
         padding: const EdgeInsets.all(3),
         decoration: BoxDecoration(
-          color: focused ? const Color(0xff293d54) : Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: focused ? _accent : Colors.transparent),
+          boxShadow: context.skin.shadow(focused),
+          color: focused
+              ? context.skin.active(const Color(0xff293d54))
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(context.skin.radius(12)),
+          border: Border.all(
+            color: focused ? context.skin.accent : Colors.transparent,
+          ),
         ),
         child: Material(
           color: Colors.transparent,
           child: InkWell(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(context.skin.radius(10)),
             onTap: widget.onTap,
             onLongPress: widget.onRemove,
             onFocusChange: (value) {
@@ -1671,11 +1762,14 @@ class _DashboardTitleCardState extends State<_DashboardTitleCard> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(context.skin.radius(8)),
                   child: SizedBox(
                     width: 212,
                     height: 86,
-                    child: ContinueWatchingArtwork(item: widget.item),
+                    child: ContinueWatchingArtwork(
+                      item: widget.item,
+                      onInitialLoad: widget.onInitialLoad,
+                    ),
                   ),
                 ),
                 if (widget.progress != null) ...[
@@ -1683,8 +1777,8 @@ class _DashboardTitleCardState extends State<_DashboardTitleCard> {
                   LinearProgressIndicator(
                     value: widget.progress,
                     minHeight: 3,
-                    color: _accent,
-                    backgroundColor: Colors.white12,
+                    color: context.skin.accent,
+                    backgroundColor: context.skin.ink(Colors.white12),
                   ),
                 ],
                 const SizedBox(height: 7),
@@ -1702,7 +1796,10 @@ class _DashboardTitleCardState extends State<_DashboardTitleCard> {
                   widget.metadata,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11, color: Colors.white60),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: context.skin.ink(Colors.white60),
+                  ),
                 ),
               ],
             ),

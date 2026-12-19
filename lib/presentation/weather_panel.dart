@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'weather_scene_painter.dart';
 import 'raincoat_weather_painter.dart';
 import 'dart:math' as math;
@@ -81,7 +82,10 @@ class _WeatherPanelState extends State<WeatherPanel>
                       : '${w.temperature.round()}\u00b0C \u00b7 ${w.city}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12, color: Colors.white70),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: context.skin.secondaryText,
+                  ),
                 ),
               ),
             );
@@ -91,8 +95,8 @@ class _WeatherPanelState extends State<WeatherPanel>
           height: 230,
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: const Color(0xff191d24),
-            borderRadius: BorderRadius.circular(16),
+            color: context.skin.panel(0xff191d24),
+            borderRadius: BorderRadius.circular(context.skin.radius(16)),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -149,9 +153,9 @@ class _WeatherPanelState extends State<WeatherPanel>
                             w.city,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
-                              color: Colors.white70,
+                              color: context.skin.secondaryText,
                             ),
                           ),
                           Row(
@@ -200,24 +204,24 @@ class _WeatherPanelState extends State<WeatherPanel>
                           const SizedBox(height: 5),
                           Text(
                             'Feels like ${w.feelsLike.round()}\u00b0C  |  Humidity ${w.humidity}%',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11,
-                              color: Colors.white54,
+                              color: context.skin.mutedText,
                             ),
                           ),
                           Text(
                             'Wind ${w.wind.round()} km/h',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11,
-                              color: Colors.white54,
+                              color: context.skin.mutedText,
                             ),
                           ),
                           const SizedBox(height: 4),
                           Text(
                             'Updated ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(w.observedAt.toLocal()))} - IP location',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 10,
-                              color: Colors.white38,
+                              color: context.skin.disabledText,
                             ),
                           ),
                         ],
@@ -226,9 +230,9 @@ class _WeatherPanelState extends State<WeatherPanel>
                   },
                 ),
               ),
-              const Text(
+              Text(
                 'Weather: Open-Meteo | Location: IPWho.is',
-                style: TextStyle(fontSize: 9, color: Colors.white38),
+                style: TextStyle(fontSize: 9, color: context.skin.disabledText),
               ),
             ],
           ),

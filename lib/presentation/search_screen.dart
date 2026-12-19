@@ -7,6 +7,7 @@ import 'smooth_page_route.dart';
 import '../domain/iptv_provider.dart';
 import '../domain/models.dart';
 import 'details_screen.dart';
+import 'title_access.dart';
 import 'widgets.dart';
 
 /// Search uses the provider contract; the screen never knows API action names.
@@ -50,6 +51,21 @@ class _CatalogSearchScreenState extends State<CatalogSearchScreen> {
     listenable: BrowsingModeSettings.instance,
     builder: (context, _) => buildSearch(context),
   );
+
+  Future<void> openItem(ContentItem item) {
+    final open = widget.onOpen;
+    if (open != null) return open(item);
+    return withTitleAccess(
+      context,
+      widget.provider,
+      item,
+      () => Navigator.of(context).push(
+        SmoothPageRoute<void>(
+          builder: (_) => DetailsScreen(provider: widget.provider, item: item),
+        ),
+      ),
+    );
+  }
 
   Widget buildSearch(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -103,24 +119,7 @@ class _CatalogSearchScreenState extends State<CatalogSearchScreen> {
                 return const EmptyState('No matching titles found.');
               }
               if (BrowsingModeSettings.instance.lite) {
-                return LiteMediaList(
-                  items: results,
-                  onOpen: (item) async {
-                    if (widget.onOpen != null) {
-                      await widget.onOpen!(item);
-                    } else {
-                      if (!context.mounted) return;
-                      await Navigator.of(context).push(
-                        SmoothPageRoute<void>(
-                          builder: (_) => DetailsScreen(
-                            provider: widget.provider,
-                            item: item,
-                          ),
-                        ),
-                      );
-                    }
-                  },
-                );
+                return LiteMediaList(items: results, onOpen: openItem);
               }
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -148,16 +147,7 @@ class _CatalogSearchScreenState extends State<CatalogSearchScreen> {
                       itemBuilder: (context, rowIndex) {
                         final item = results[rowIndex];
                         return FocusCard(
-                          onTap: () => widget.onOpen != null
-                              ? widget.onOpen!(item)
-                              : Navigator.of(context).push(
-                                  SmoothPageRoute<void>(
-                                    builder: (_) => DetailsScreen(
-                                      provider: widget.provider,
-                                      item: item,
-                                    ),
-                                  ),
-                                ),
+                          onTap: () => openItem(item),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [

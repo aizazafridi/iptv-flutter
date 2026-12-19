@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -34,9 +35,9 @@ class ProtectionRowState extends State<ProtectionRow> {
     listenable: node,
     builder: (_, _) => DecoratedBox(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(context.skin.radius(8)),
         border: Border.all(
-          color: node.hasFocus ? Colors.white : Colors.transparent,
+          color: node.hasFocus ? context.skin.text : Colors.transparent,
           width: 2,
         ),
       ),

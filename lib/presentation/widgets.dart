@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import '../data/artwork_repository.dart';
 import 'shared_artwork_image.dart';
 import 'package:flutter/material.dart';
@@ -87,10 +88,10 @@ class EmptyState extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(
+          Icon(
             Icons.video_library_outlined,
             size: 48,
-            color: Color(0xffa49bc3),
+            color: context.skin.dim(0xffa49bc3),
           ),
           const SizedBox(height: 16),
           Text(message, textAlign: TextAlign.center),
@@ -124,9 +125,13 @@ class Artwork extends StatelessWidget {
     Widget placeholder() => Container(
       width: width,
       height: height,
-      color: const Color(0xff242239),
-      child: const Center(
-        child: Icon(Icons.movie_outlined, size: 42, color: Color(0xff817c9a)),
+      color: context.skin.raised(0xff242239),
+      child: Center(
+        child: Icon(
+          Icons.movie_outlined,
+          size: 42,
+          color: context.skin.dim(0xff817c9a),
+        ),
       ),
     );
     Widget image(Uri source, {bool fallback = false}) {
@@ -147,7 +152,7 @@ class Artwork extends StatelessWidget {
 
     final source = uri ?? fallbackUri;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(context.skin.radius(14)),
       child: source == null ? placeholder() : image(source),
     );
   }
@@ -164,8 +169,8 @@ class ChannelLogo extends StatelessWidget {
       height: 64,
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(12),
+        color: context.skin.text.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(context.skin.radius(12)),
       ),
       child: uri == null
           ? const Icon(Icons.live_tv_rounded, size: 28)
@@ -240,48 +245,59 @@ class _FocusCardState extends State<FocusCard> {
     builder: (context, _) {
       // Derive styling from current focus, not a flag retained by a reused tile.
       final focused = cardFocus.hasPrimaryFocus;
-      return AnimatedContainer(
-        duration: const Duration(milliseconds: 240),
-        margin: const EdgeInsets.all(4),
-        padding: EdgeInsets.all(widget.stableSize && !focused ? 2 : 0),
-        decoration: BoxDecoration(
-          color: widget.selected
-              ? const Color(0xff322650)
-              : const Color(0xff1b1a2b),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: focused
-                ? const Color(0xffcbb5ff)
-                : widget.selected
-                ? const Color(0xff7959bd)
-                : const Color(0xff302d44),
-            width: focused ? 3 : 1,
+      final skin = context.skin;
+      return AnimatedScale(
+        scale: focused ? skin.zoom(1) : 1,
+        duration: skin.motion(150),
+        child: AnimatedContainer(
+          duration: context.skin.motion(240),
+          margin: const EdgeInsets.all(4),
+          padding: EdgeInsets.all(
+            (widget.stableSize || skin.prefs['focusStyle'] != 'default') &&
+                    !focused
+                ? 2
+                : 0,
           ),
-        ),
-        child: Focus(
-          canRequestFocus: false,
-          onKeyEvent: cardKeys,
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              autofocus: widget.autofocus,
-              focusNode: cardFocus,
-              onFocusChange: (value) {
-                if (value && widget.revealOnFocus) {
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (mounted) {
-                      Scrollable.ensureVisible(
-                        context,
-                        duration: const Duration(milliseconds: 240),
-                        alignment: 0.5,
-                      );
-                    }
-                  });
-                }
-              },
-              borderRadius: BorderRadius.circular(16),
-              onTap: widget.onTap,
-              child: Padding(padding: widget.padding, child: widget.child),
+          decoration: BoxDecoration(
+            boxShadow: skin.shadow(focused),
+            color: widget.selected || focused && skin.filled
+                ? context.skin.active(const Color(0xff322650))
+                : context.skin.panel(0xff1b1a2b),
+            borderRadius: BorderRadius.circular(context.skin.radius(16)),
+            border: Border.all(
+              color: focused
+                  ? context.skin.tint(0xffcbb5ff)
+                  : widget.selected
+                  ? context.skin.tint(0xff7959bd)
+                  : context.skin.raised(0xff302d44),
+              width: focused ? 3 : 1,
+            ),
+          ),
+          child: Focus(
+            canRequestFocus: false,
+            onKeyEvent: cardKeys,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                autofocus: widget.autofocus,
+                focusNode: cardFocus,
+                onFocusChange: (value) {
+                  if (value && widget.revealOnFocus) {
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (mounted) {
+                        Scrollable.ensureVisible(
+                          context,
+                          duration: const Duration(milliseconds: 240),
+                          alignment: 0.5,
+                        );
+                      }
+                    });
+                  }
+                },
+                borderRadius: BorderRadius.circular(context.skin.radius(16)),
+                onTap: widget.onTap,
+                child: Padding(padding: widget.padding, child: widget.child),
+              ),
             ),
           ),
         ),

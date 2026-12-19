@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'compact_player_panel_theme.dart';
@@ -86,11 +87,14 @@ class _EpgPanelState extends State<EpgPanel> with WidgetsBindingObserver {
         width: (MediaQuery.sizeOf(context).width * .30).clamp(300.0, 400.0),
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.65),
-          borderRadius: BorderRadius.circular(16),
+          color: context.skin.base(
+            Colors.black.withValues(alpha: .65),
+            context.skin.controls,
+          ),
+          borderRadius: BorderRadius.circular(context.skin.radius(16)),
         ),
         child: Theme(
-          data: compactPlayerPanelTheme(),
+          data: compactPlayerPanelTheme(context),
           child: Column(
             children: [
               Row(
@@ -149,18 +153,22 @@ class _EpgPanelState extends State<EpgPanel> with WidgetsBindingObserver {
                         margin: const EdgeInsets.only(bottom: 6),
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
-                          color: Colors.white.withValues(
-                            alpha: current ? 0.18 : 0.05,
+                          color: context.skin
+                              .ink(Colors.white)
+                              .withValues(alpha: current ? 0.18 : 0.05),
+                          borderRadius: BorderRadius.circular(
+                            context.skin.radius(10),
                           ),
-                          borderRadius: BorderRadius.circular(10),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               '${current ? "NOW · " : ""}${MaterialLocalizations.of(context).formatShortDate(local)} · ${time(p.start)} – ${time(p.end)}',
-                              style: const TextStyle(
-                                color: Colors.lightBlueAccent,
+                              style: TextStyle(
+                                color: context.skin.highlight(
+                                  Colors.lightBlueAccent,
+                                ),
                               ),
                             ),
                             Text(

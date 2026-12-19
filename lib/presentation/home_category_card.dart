@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'package:flutter/material.dart';
 import '../domain/models.dart';
 
@@ -17,22 +18,22 @@ class _HomeCategoryCardState extends State<HomeCategoryCard> {
   Widget build(BuildContext context) {
     final (accent, base, icon, caption, badge) = switch (widget.type) {
       ContentType.live => (
-        const Color(0xff5ce4ed),
-        const Color(0xff123c53),
+        context.skin.tint(0xff5ce4ed),
+        context.skin.active(const Color(0xff123c53)),
         Icons.satellite_alt_rounded,
         'Tune into the moment',
         'ON AIR',
       ),
       ContentType.movies => (
-        const Color(0xffffc17a),
-        const Color(0xff573246),
+        context.skin.tint(0xffffc17a),
+        context.skin.active(const Color(0xff573246)),
         Icons.local_movies_rounded,
         'Make it a movie night',
         'CINEMA',
       ),
       ContentType.series => (
-        const Color(0xffc4a3ff),
-        const Color(0xff352660),
+        context.skin.tint(0xffc4a3ff),
+        context.skin.active(const Color(0xff352660)),
         Icons.video_library_rounded,
         'Find your next obsession',
         'EPISODES',
@@ -43,19 +44,19 @@ class _HomeCategoryCardState extends State<HomeCategoryCard> {
       onEnter: (_) => setState(() => hovered = true),
       onExit: (_) => setState(() => hovered = false),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
+        duration: context.skin.motion(160),
         margin: const EdgeInsets.all(5),
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(28),
+          borderRadius: BorderRadius.circular(context.skin.radius(28)),
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [base, const Color(0xff141321)],
+            colors: [base, context.skin.panel(0xff141321)],
           ),
           border: Border.all(
             color: focused
-                ? Colors.white
+                ? context.skin.text
                 : accent.withValues(alpha: active ? 0.8 : 0.3),
             width: focused ? 3 : 1,
           ),
@@ -124,7 +125,9 @@ class _HomeCategoryCardState extends State<HomeCategoryCard> {
                         Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(20),
+                            borderRadius: BorderRadius.circular(
+                              context.skin.radius(20),
+                            ),
                             color: accent.withValues(alpha: 0.12),
                             border: Border.all(
                               color: accent.withValues(alpha: 0.3),
@@ -138,8 +141,8 @@ class _HomeCategoryCardState extends State<HomeCategoryCard> {
                             Expanded(
                               child: Text(
                                 widget.type.label,
-                                style: const TextStyle(
-                                  color: Colors.white,
+                                style: TextStyle(
+                                  color: context.skin.text,
                                   fontSize: 24,
                                   fontWeight: FontWeight.w800,
                                   letterSpacing: -0.7,
@@ -153,8 +156,8 @@ class _HomeCategoryCardState extends State<HomeCategoryCard> {
                           caption,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Color(0xffc5c2d3),
+                          style: TextStyle(
+                            color: context.skin.dim(0xffc5c2d3),
                             fontSize: 14,
                           ),
                         ),

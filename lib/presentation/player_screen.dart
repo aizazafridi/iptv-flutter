@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import '../cloud/cloud_sync.dart';
 import 'companion_route_observer.dart';
 import '../application/live_captions.dart';
@@ -65,6 +66,12 @@ class PlayerScreen extends StatefulWidget {
   final List<Episode> episodes;
   final Uri? seriesArtwork;
   final Duration resumeAt;
+  final Future<void> Function(
+    Duration position,
+    Duration length,
+    bool completed,
+  )?
+  onRecordingProgress;
   const PlayerScreen({
     super.key,
     required this.source,
@@ -87,6 +94,7 @@ class PlayerScreen extends StatefulWidget {
     this.episodes = const [],
     this.seriesArtwork,
     this.resumeAt = Duration.zero,
+    this.onRecordingProgress,
   });
   @override
   State<PlayerScreen> createState() => _PlayerScreenState();
@@ -214,6 +222,7 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   late final PlaybackEngine engine;
   late final Widget videoSurface;
+  VideoDisplay? initialDisplay;
   final playPauseFocus = FocusNode(debugLabel: 'player play pause');
   final liveSurfaceFocus = FocusNode(debugLabel: 'live video surface');
   bool buffering = false;
@@ -447,7 +456,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       builder: (sheetContext) => Container(
         height: 130,
         padding: const EdgeInsets.all(16),
-        color: Colors.black87,
+        color: context.skin.base(Colors.black87, context.skin.controls),
         child: LiveChannelStrip(
           load: widget.loadChannels!,
           currentId: (liveChannel ?? widget.item)?.id,
@@ -1041,13 +1050,18 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
   }
 
+  VoidCallback? endChannelVisit;
   Future<bool> switchLiveChannel(ContentItem selected) async {
     final keepHidden = liveTvMode && !controlsVisible;
-    if (widget.provider != null &&
-        !await requestTitleAccess(context, widget.provider!, selected)) {
-      return false;
+    final provider = widget.provider;
+    VoidCallback? close;
+    if (provider != null) {
+      close = await requestTitleAccess(context, provider, selected);
+      if (close == null || !mounted) {
+        close?.call();
+        return false;
+      }
     }
-    if (!mounted) return false;
     setState(() => switchingChannel = true);
     try {
       final next =
@@ -1058,6 +1072,9 @@ class _PlayerScreenState extends State<PlayerScreen>
       await finishLiveRecording();
       if (!mounted) return false;
       setState(() {
+        endChannelVisit?.call();
+        endChannelVisit = close;
+        close = null;
         liveSource = next;
         liveChannel = selected;
         error = null;
@@ -1082,6 +1099,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         });
       }
     } finally {
+      close?.call();
       if (mounted) {
         setState(() => switchingChannel = false);
         if (!keepHidden) revealControls();
@@ -1157,14 +1175,27 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
   }
 
+  String? get playbackScope =>
+      widget.history?.scope ??
+      (widget.provider == null
+          ? null
+          : WatchHistory.forProvider(widget.provider!).scope);
+
   Future<void> savePlaybackPreferences() async {
-    final scope = widget.history?.scope;
+    final scope = playbackScope;
     if (scope == null) return;
     final display = engine is VideoDisplayEngine
         ? (engine as VideoDisplayEngine).videoDisplay
         : const VideoDisplay();
     try {
-      await PlaybackPreferences(scope).save({
+      final prefs = PlaybackPreferences(scope);
+      final saved = await prefs.load();
+      if (source.isLive) {
+        await prefs.save({...saved, 'liveRatio': display.ratio});
+        return;
+      }
+      await prefs.save({
+        ...saved,
         'autoplayNext': autoplayNext,
         'seek': seekSeconds,
         'rate': playbackRate,
@@ -1179,7 +1210,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   Future<void> restorePlaybackPreferences() async {
-    final scope = widget.history?.scope;
+    final scope = playbackScope;
     if (scope == null) return;
     final saved = await PlaybackPreferences(scope).load();
     if (!mounted) return;
@@ -1193,13 +1224,12 @@ class _PlayerScreenState extends State<PlayerScreen>
         ? (saved['rate'] as num).toDouble()
         : 1;
     if (engine is VideoDisplayEngine) {
-      // Always open edge-to-edge. Previous letterbox/zoom settings should not
-      // make a newly opened stream appear smaller than the screen.
-      (engine as VideoDisplayEngine).setVideoDisplay(
-        !source.isLive && VideoDisplay.ratios.contains(saved['ratio'])
-            ? VideoDisplay(ratio: saved['ratio'])
-            : const VideoDisplay(),
-      );
+      final display = engine as VideoDisplayEngine;
+      final ratio = saved[source.isLive ? 'liveRatio' : 'ratio'];
+      if (identical(display.videoDisplay, initialDisplay) &&
+          VideoDisplay.ratios.contains(ratio)) {
+        display.setVideoDisplay(VideoDisplay(ratio: ratio));
+      }
     }
     await engine.setRate(playbackRate);
     if (mounted) setState(() {});
@@ -1475,17 +1505,17 @@ class _PlayerScreenState extends State<PlayerScreen>
                   onPressed: () => Navigator.pop(drawerContext, option.id),
                   style:
                       TextButton.styleFrom(
-                        foregroundColor: Colors.white,
+                        foregroundColor: context.skin.text,
                         alignment: Alignment.centerLeft,
                         minimumSize: const Size(double.infinity, 46),
                         backgroundColor: option.id == liveCaptions.selected
-                            ? const Color(0xff30445d)
-                            : const Color(0xff27313e),
+                            ? context.skin.active(const Color(0xff30445d))
+                            : context.skin.raised(0xff27313e),
                       ).copyWith(
                         side: WidgetStateProperty.resolveWith(
                           (states) => BorderSide(
                             color: states.contains(WidgetState.focused)
-                                ? const Color(0xff64b5f6)
+                                ? context.skin.accent
                                 : Colors.transparent,
                             width: 2,
                           ),
@@ -1608,6 +1638,11 @@ class _PlayerScreenState extends State<PlayerScreen>
       controlsVisible = false;
     }
     engine = widget.engineFactory?.call() ?? MediaKitEngine();
+    if (engine is VideoDisplayEngine) {
+      final display = engine as VideoDisplayEngine;
+      if (source.isLive) display.setVideoDisplay(VideoDisplay.liveDefault);
+      initialDisplay = display.videoDisplay;
+    }
     liveCaptions = LiveCaptions(
       engine: engine,
       preferences: subtitlePreferences,
@@ -1866,6 +1901,7 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   @override
   void dispose() {
+    endChannelVisit?.call();
     liveCaptions.removeListener(captionsChanged);
     liveCaptions.dispose();
     liveCaptionFocus.dispose();
@@ -1900,6 +1936,23 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   Future<void> saveProgress() async {
+    final report = widget.onRecordingProgress;
+    if (report != null) {
+      if ((resumeAt > Duration.zero && !resumed && !episodeCompleted) ||
+          (lastResumePosition == Duration.zero && !episodeCompleted)) {
+        return;
+      }
+      try {
+        await report(
+          position > Duration.zero ? position : lastResumePosition,
+          duration > Duration.zero ? duration : lastResumeDuration,
+          episodeCompleted,
+        );
+      } catch (_) {
+        // Local storage may become unavailable during playback.
+      }
+      return;
+    }
     if ((resumeAt > Duration.zero && !resumed) ||
         skipFinalProgressSave ||
         source.isLive ||
@@ -2352,7 +2405,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         descendantsAreFocusable: !channelPickerOpen,
         descendantsAreTraversable: !channelPickerOpen,
         child: Scaffold(
-          backgroundColor: const Color(0xff090b13),
+          backgroundColor: context.skin.canvas(0xff090b13),
           appBar:
               fullscreen || !controlsVisible || guideVisible || showingUpNext
               ? null
@@ -2366,7 +2419,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  backgroundColor: const Color(0xff101322),
+                  backgroundColor: context.skin.canvas(0xff101322),
                 ),
           body: SafeArea(
             top: !fullscreen,
@@ -2402,7 +2455,19 @@ class _PlayerScreenState extends State<PlayerScreen>
                           child: GestureDetector(
                             behavior: HitTestBehavior.opaque,
                             onTap: revealControls,
-                            child: videoSurface,
+                            child: Builder(
+                              builder: (context) {
+                                final scaler = MediaQuery.textScalerOf(context);
+                                return MediaQuery(
+                                  data: MediaQuery.of(context).copyWith(
+                                    textScaler: scaler is AppTextScaler
+                                        ? scaler.system
+                                        : scaler,
+                                  ),
+                                  child: videoSurface,
+                                );
+                              },
+                            ),
                           ),
                         ),
                       ),
@@ -2416,21 +2481,26 @@ class _PlayerScreenState extends State<PlayerScreen>
                               vertical: 6,
                             ),
                             decoration: BoxDecoration(
-                              color: Colors.black87,
-                              borderRadius: BorderRadius.circular(8),
+                              color: context.skin.base(
+                                Colors.black87,
+                                context.skin.controls,
+                              ),
+                              borderRadius: BorderRadius.circular(
+                                context.skin.radius(8),
+                              ),
                             ),
-                            child: const Row(
+                            child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(
                                   Icons.fiber_manual_record,
-                                  color: Colors.redAccent,
+                                  color: context.skin.recording,
                                   size: 14,
                                 ),
                                 SizedBox(width: 6),
                                 Text(
                                   'Recording in progress',
-                                  style: TextStyle(color: Colors.white),
+                                  style: TextStyle(color: context.skin.text),
                                 ),
                               ],
                             ),
@@ -2442,8 +2512,13 @@ class _PlayerScreenState extends State<PlayerScreen>
                           child: Container(
                             padding: const EdgeInsets.all(24),
                             decoration: BoxDecoration(
-                              color: Colors.black87,
-                              borderRadius: BorderRadius.circular(16),
+                              color: context.skin.base(
+                                Colors.black87,
+                                context.skin.controls,
+                              ),
+                              borderRadius: BorderRadius.circular(
+                                context.skin.radius(16),
+                              ),
                             ),
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
@@ -2463,7 +2538,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                                       : starting
                                       ? 'Loading video...'
                                       : 'Buffering...',
-                                  style: const TextStyle(color: Colors.white),
+                                  style: TextStyle(color: context.skin.text),
                                 ),
                               ],
                             ),
@@ -2481,9 +2556,9 @@ class _PlayerScreenState extends State<PlayerScreen>
                           child: IconButton(
                             tooltip: 'Playback diagnostics',
                             onPressed: showPlaybackDiagnostics,
-                            icon: const Icon(
+                            icon: Icon(
                               Icons.info_outline,
-                              color: Colors.white,
+                              color: context.skin.text,
                             ),
                           ),
                         ),
@@ -2491,7 +2566,10 @@ class _PlayerScreenState extends State<PlayerScreen>
                         Center(
                           child: Container(
                             padding: const EdgeInsets.all(24),
-                            color: Colors.black87,
+                            color: context.skin.base(
+                              Colors.black87,
+                              context.skin.controls,
+                            ),
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -2605,9 +2683,16 @@ class _PlayerScreenState extends State<PlayerScreen>
                                 width: 220,
                                 padding: const EdgeInsets.all(6),
                                 decoration: BoxDecoration(
-                                  color: Colors.black87,
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(color: Colors.white54),
+                                  color: context.skin.base(
+                                    Colors.black87,
+                                    context.skin.controls,
+                                  ),
+                                  borderRadius: BorderRadius.circular(
+                                    context.skin.radius(8),
+                                  ),
+                                  border: Border.all(
+                                    color: context.skin.mutedText,
+                                  ),
                                 ),
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
@@ -2626,8 +2711,10 @@ class _PlayerScreenState extends State<PlayerScreen>
                                                 previewUnavailable
                                                     ? 'Preview unavailable'
                                                     : 'Loading preview…',
-                                                style: const TextStyle(
-                                                  color: Colors.white,
+                                                style: TextStyle(
+                                                  color: context.skin.ink(
+                                                    Colors.white,
+                                                  ),
                                                 ),
                                               ),
                                             ),
@@ -2638,8 +2725,8 @@ class _PlayerScreenState extends State<PlayerScreen>
                                         framePreview?.position ??
                                             previewTarget!,
                                       ),
-                                      style: const TextStyle(
-                                        color: Colors.white,
+                                      style: TextStyle(
+                                        color: context.skin.text,
                                       ),
                                     ),
                                   ],
@@ -2648,16 +2735,16 @@ class _PlayerScreenState extends State<PlayerScreen>
                             ),
                           ),
                         Container(
-                          color: const Color(0xdd15192a),
+                          color: context.skin.panel(0xdd15192a),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 10,
                             vertical: 4,
                           ),
                           child: Theme(
                             data: Theme.of(context).copyWith(
-                              iconTheme: const IconThemeData(
+                              iconTheme: IconThemeData(
                                 size: 18,
-                                color: Colors.white70,
+                                color: context.skin.secondaryText,
                               ),
                               visualDensity: VisualDensity.compact,
                               materialTapTargetSize:
@@ -2878,7 +2965,9 @@ class _PlayerScreenState extends State<PlayerScreen>
                                                 tooltip: catchUpSupported
                                                     ? 'Catch-up'
                                                     : 'Catch-up unavailable for this channel',
-                                                disabledColor: Colors.white30,
+                                                disabledColor: context.skin.ink(
+                                                  Colors.white30,
+                                                ),
                                                 icon: const Icon(Icons.history),
                                                 onPressed:
                                                     openingCatchUp ||
@@ -3067,7 +3156,9 @@ class _PlayerScreenState extends State<PlayerScreen>
                                                     Icons.speed,
                                                     color:
                                                         recordingLocksPlayback
-                                                        ? Colors.white30
+                                                        ? context.skin.ink(
+                                                            Colors.white30,
+                                                          )
                                                         : null,
                                                   ),
                                                 ),
@@ -3093,12 +3184,18 @@ class _PlayerScreenState extends State<PlayerScreen>
                                                               WidgetState
                                                                   .focused,
                                                             )
-                                                            ? Colors.white
-                                                            : Colors.white70,
+                                                            ? context.skin.ink(
+                                                                Colors.white,
+                                                              )
+                                                            : context.skin.ink(
+                                                                Colors.white70,
+                                                              ),
                                                       ),
                                                   overlayColor:
-                                                      const WidgetStatePropertyAll(
-                                                        Colors.white12,
+                                                      WidgetStatePropertyAll(
+                                                        context.skin.ink(
+                                                          Colors.white12,
+                                                        ),
                                                       ),
                                                 ),
                                                 tooltip: playing
@@ -3157,12 +3254,18 @@ class _PlayerScreenState extends State<PlayerScreen>
                                                     ? 'Stop recording'
                                                     : 'Record',
                                                 color: source.isLive
-                                                    ? Colors.white
-                                                    : Colors.redAccent,
+                                                    ? context.skin.ink(
+                                                        Colors.white,
+                                                      )
+                                                    : context.skin.recording,
                                                 disabledColor:
                                                     (source.isLive
-                                                            ? Colors.white
-                                                            : Colors.redAccent)
+                                                            ? context.skin.ink(
+                                                                Colors.white,
+                                                              )
+                                                            : context
+                                                                  .skin
+                                                                  .recording)
                                                         .withValues(alpha: .35),
                                                 onPressed:
                                                     videoRecorder!.busy ||
@@ -3210,14 +3313,14 @@ class _PlayerScreenState extends State<PlayerScreen>
                                               ),
                                             ),
                                             if (source.isLive)
-                                              const Padding(
+                                              Padding(
                                                 padding: EdgeInsets.only(
                                                   left: 12,
                                                 ),
                                                 child: Text(
                                                   '● LIVE',
                                                   style: TextStyle(
-                                                    color: Colors.redAccent,
+                                                    color: context.skin.live,
                                                   ),
                                                 ),
                                               ),
@@ -3352,17 +3455,17 @@ class _PlayerScreenState extends State<PlayerScreen>
                         IconButton(
                           tooltip: 'Back to dashboard',
                           onPressed: exitPlayer,
-                          icon: const Icon(
+                          icon: Icon(
                             Icons.arrow_back,
-                            color: Colors.white,
+                            color: context.skin.text,
                           ),
                         ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             widget.channelCategory,
-                            style: const TextStyle(
-                              color: Colors.white70,
+                            style: TextStyle(
+                              color: context.skin.secondaryText,
                               fontSize: 15,
                             ),
                           ),

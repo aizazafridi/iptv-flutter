@@ -38,7 +38,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Player settings'), findsNothing);
-      await tester.tap(find.text('Appearance'));
+      await tester.tap(find.text('Themes & Appearance'));
       await tester.pumpAndSettle();
       expect(find.text('Color'), findsOneWidget);
       for (final label in ['Live TV cards', 'Movies cards', 'Series cards']) {

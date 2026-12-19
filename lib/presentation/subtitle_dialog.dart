@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../data/subtitle_settings.dart';
@@ -288,11 +289,13 @@ class _OnlineSubtitleDialogState extends State<OnlineSubtitleDialog> {
   Widget build(BuildContext context) => PopScope(
     canPop: !committing,
     child: AlertDialog(
-      backgroundColor: const Color(0xff1b212b),
+      backgroundColor: context.skin.panel(0xff1b212b),
       surfaceTintColor: Colors.transparent,
       constraints: const BoxConstraints(maxWidth: 600),
       insetPadding: const EdgeInsets.all(24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(context.skin.radius(12)),
+      ),
       titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
       title: const Text(
         'Find Subtitles',
@@ -312,11 +315,11 @@ class _OnlineSubtitleDialogState extends State<OnlineSubtitleDialog> {
             DropdownButtonFormField<String>(
               focusNode: languageFocus,
               initialValue: language,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Subtitle language',
                 labelStyle: TextStyle(fontSize: 13),
                 focusedBorder: OutlineInputBorder(
-                  borderSide: BorderSide(color: Color(0xff64b5f6)),
+                  borderSide: BorderSide(color: context.skin.accent),
                 ),
                 isDense: true,
                 contentPadding: EdgeInsets.symmetric(
@@ -349,19 +352,16 @@ class _OnlineSubtitleDialogState extends State<OnlineSubtitleDialog> {
                 ),
                 Text(
                   '${results.length} ${results.length == 1 ? 'result' : 'results'}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
-                    color: Color(0xffadb9c8),
+                    color: context.skin.dim(0xffadb9c8),
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 6),
             if (busy)
-              const LinearProgressIndicator(
-                minHeight: 2,
-                color: Color(0xff64b5f6),
-              ),
+              LinearProgressIndicator(minHeight: 2, color: context.skin.accent),
             if (downloadingId != null)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 4),
@@ -377,9 +377,12 @@ class _OnlineSubtitleDialogState extends State<OnlineSubtitleDialog> {
                   error!,
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
-                    color: Color(0xffffb4ab),
+                    color: context.skin.base(
+                      const Color(0xffffb4ab),
+                      context.skin.error,
+                    ),
                   ),
                 ),
               ),
@@ -457,23 +460,27 @@ class _OnlineSubtitleDialogState extends State<OnlineSubtitleDialog> {
                                     vertical: 8,
                                   ),
                                 ),
-                                foregroundColor: const WidgetStatePropertyAll(
-                                  Colors.white,
+                                foregroundColor: WidgetStatePropertyAll(
+                                  context.skin.text,
                                 ),
                                 backgroundColor: WidgetStatePropertyAll(
                                   selected
-                                      ? const Color(0xff293e53)
-                                      : const Color(0xff252e3a),
+                                      ? context.skin.active(
+                                          const Color(0xff293e53),
+                                        )
+                                      : context.skin.raised(0xff252e3a),
                                 ),
                                 shape: WidgetStatePropertyAll(
                                   RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(9),
+                                    borderRadius: BorderRadius.circular(
+                                      context.skin.radius(9),
+                                    ),
                                   ),
                                 ),
                                 side: WidgetStateProperty.resolveWith(
                                   (states) => BorderSide(
                                     color: states.contains(WidgetState.focused)
-                                        ? const Color(0xff64b5f6)
+                                        ? context.skin.accent
                                         : Colors.transparent,
                                     width: 2,
                                   ),
@@ -503,9 +510,11 @@ class _OnlineSubtitleDialogState extends State<OnlineSubtitleDialog> {
                                             text.details,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                               fontSize: 12,
-                                              color: Color(0xffadb9c8),
+                                              color: context.skin.dim(
+                                                0xffadb9c8,
+                                              ),
                                             ),
                                           ),
                                       ],
@@ -517,8 +526,8 @@ class _OnlineSubtitleDialogState extends State<OnlineSubtitleDialog> {
                                         ? Icons.check_circle
                                         : Icons.download_outlined,
                                     color: selected
-                                        ? const Color(0xff64b5f6)
-                                        : const Color(0xffadb9c8),
+                                        ? context.skin.accent
+                                        : context.skin.dim(0xffadb9c8),
                                     size: 21,
                                   ),
                                 ],
@@ -541,16 +550,16 @@ class _OnlineSubtitleDialogState extends State<OnlineSubtitleDialog> {
             textStyle: const TextStyle(fontSize: 13),
           ),
           onPressed: committing ? null : () => Navigator.pop(context),
-          child: const Text(
+          child: Text(
             'Close',
-            style: TextStyle(color: Colors.white70, fontSize: 13),
+            style: TextStyle(color: context.skin.secondaryText, fontSize: 13),
           ),
         ),
         FilledButton(
           focusNode: searchFocus,
           style: FilledButton.styleFrom(
-            backgroundColor: const Color(0xff64b5f6),
-            foregroundColor: const Color(0xff111820),
+            backgroundColor: context.skin.accent,
+            foregroundColor: context.skin.foreground(const Color(0xff111820)),
             minimumSize: const Size(0, 48),
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           ),

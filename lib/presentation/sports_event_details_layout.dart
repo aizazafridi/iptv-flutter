@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'package:flutter/material.dart';
 import '../domain/sports.dart';
 import 'sports_match_graphics.dart';
@@ -29,18 +30,21 @@ class _DetailsState extends State<SportsEventDetailsLayout> {
     width: double.infinity,
     padding: const EdgeInsets.all(18),
     decoration: BoxDecoration(
-      gradient: const LinearGradient(
-        colors: [Color(0xf0142d46), Color(0xf00b192b)],
+      gradient: LinearGradient(
+        colors: [
+          context.skin.panel(0xf0142d46),
+          context.skin.canvas(0xf00b192b),
+        ],
       ),
-      border: Border.all(color: const Color(0xff304d69)),
-      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: context.skin.active(const Color(0xff304d69))),
+      borderRadius: BorderRadius.circular(context.skin.radius(16)),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            Icon(icon, color: const Color(0xff64b5f6), size: 23),
+            Icon(icon, color: context.skin.accent, size: 23),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
@@ -73,7 +77,7 @@ class _DetailsState extends State<SportsEventDetailsLayout> {
         Expanded(
           child: Text(
             value ?? 'Not supplied',
-            style: const TextStyle(fontSize: 14, color: Color(0xffc6d2df)),
+            style: TextStyle(fontSize: 14, color: context.skin.dim(0xffc6d2df)),
           ),
         ),
       ],
@@ -105,12 +109,18 @@ class _DetailsState extends State<SportsEventDetailsLayout> {
         if (event.scoreUpdate != null)
           Text(
             event.scoreUpdate!.label,
-            style: const TextStyle(fontSize: 11, color: Colors.white60),
+            style: TextStyle(
+              fontSize: 11,
+              color: context.skin.ink(Colors.white60),
+            ),
           ),
         if (event.scoreUpdate?.updatedAt != null)
           Text(
             'Score updated: ${event.scoreUpdate!.updatedAt!.toLocal()}',
-            style: const TextStyle(fontSize: 11, color: Colors.white60),
+            style: TextStyle(
+              fontSize: 11,
+              color: context.skin.ink(Colors.white60),
+            ),
           ),
       ]);
   Widget get statistics => panel(
@@ -121,7 +131,7 @@ class _DetailsState extends State<SportsEventDetailsLayout> {
         cricket
             ? 'Batting and bowling statistics are not supplied by the current data provider.'
             : 'Possession, shots and other match statistics are not supplied by the current data provider.',
-        style: const TextStyle(fontSize: 14, color: Color(0xffb8c7d9)),
+        style: TextStyle(fontSize: 14, color: context.skin.dim(0xffb8c7d9)),
       ),
     ],
   );
@@ -135,7 +145,7 @@ class _DetailsState extends State<SportsEventDetailsLayout> {
       children: [
         Container(
           decoration: BoxDecoration(
-            color: const Color(0xff081a30),
+            color: context.skin.canvas(0xff081a30),
             image: widget.lite
                 ? null
                 : const DecorationImage(
@@ -149,11 +159,11 @@ class _DetailsState extends State<SportsEventDetailsLayout> {
             decoration: BoxDecoration(
               gradient: widget.lite
                   ? null
-                  : const LinearGradient(
+                  : LinearGradient(
                       colors: [
-                        Color(0xee07152a),
-                        Color(0xbb07152a),
-                        Color(0x8807152a),
+                        context.skin.canvas(0xee07152a),
+                        context.skin.canvas(0xbb07152a),
+                        context.skin.canvas(0x8807152a),
                       ],
                     ),
             ),
@@ -164,16 +174,16 @@ class _DetailsState extends State<SportsEventDetailsLayout> {
                   children: [
                     Icon(
                       sportsIcon(event.sportId),
-                      color: const Color(0xff64b5f6),
+                      color: context.skin.accent,
                       size: 21,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         '$sport | ${event.leagueName ?? 'Competition'}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 14,
-                          color: Color(0xff64b5f6),
+                          color: context.skin.accent,
                         ),
                       ),
                     ),
@@ -199,8 +209,10 @@ class _DetailsState extends State<SportsEventDetailsLayout> {
                   decoration: BoxDecoration(
                     color: event.scoreIsLive
                         ? const Color(0xffd7192b)
-                        : const Color(0xff30465e),
-                    borderRadius: BorderRadius.circular(20),
+                        : context.skin.active(const Color(0xff30465e)),
+                    borderRadius: BorderRadius.circular(
+                      context.skin.radius(20),
+                    ),
                   ),
                   child: Text(
                     event.scoreIsLive ? 'LIVE' : widget.status,
@@ -215,9 +227,13 @@ class _DetailsState extends State<SportsEventDetailsLayout> {
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: const Color(0xcc041427),
-                      border: Border.all(color: const Color(0xff355d83)),
-                      borderRadius: BorderRadius.circular(16),
+                      color: context.skin.canvas(0xcc041427),
+                      border: Border.all(
+                        color: context.skin.active(const Color(0xff355d83)),
+                      ),
+                      borderRadius: BorderRadius.circular(
+                        context.skin.radius(16),
+                      ),
                     ),
                     child: SportsScoreboard(event: event, lite: widget.lite),
                   ),
@@ -227,9 +243,9 @@ class _DetailsState extends State<SportsEventDetailsLayout> {
                     padding: const EdgeInsets.only(top: 10),
                     child: Text(
                       event.scoreUpdate?.detail ?? event.scoreDetail!,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 14,
-                        color: Color(0xffd4dfed),
+                        color: context.skin.dim(0xffd4dfed),
                       ),
                     ),
                   ),
@@ -252,7 +268,7 @@ class _DetailsState extends State<SportsEventDetailsLayout> {
                 ChoiceChip(
                   label: Text(entry.$2),
                   selected: tab == entry.$1,
-                  selectedColor: const Color(0xff126bd4),
+                  selectedColor: context.skin.tint(0xff126bd4),
                   onSelected: (_) => setState(() => tab = entry.$1),
                 ),
             ],
@@ -291,7 +307,7 @@ class _DetailsState extends State<SportsEventDetailsLayout> {
           padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
           child: Text(
             widget.attribution,
-            style: const TextStyle(fontSize: 11, color: Colors.white54),
+            style: TextStyle(fontSize: 11, color: context.skin.mutedText),
           ),
         ),
       ],

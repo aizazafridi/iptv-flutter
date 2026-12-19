@@ -20,12 +20,12 @@ Future<LiveTvStart> prepareLiveTv(IptvProvider provider) async {
     for (final item in rows) {
       if (!seen.add(item.id) ||
           locks.titleHidden(item) ||
-          locks.titleLocked(item)) {
+          locks.titleConfigured(item)) {
         continue;
       }
       if (item.categoryId != null) {
         final category = Category(item.categoryId!, '', ContentType.live);
-        if (locks.hidden(category) || locks.isLocked(category)) continue;
+        if (locks.hidden(category) || locks.configured(category)) continue;
       }
       try {
         return LiveTvStart(

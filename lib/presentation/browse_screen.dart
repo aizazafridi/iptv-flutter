@@ -15,7 +15,6 @@ import '../application/watch_history.dart';
 import '../application/my_list.dart';
 import '../application/category_locks.dart';
 import '../data/locked_provider.dart';
-import 'lock_password_dialog.dart';
 import 'category_card_row.dart';
 import '../domain/iptv_provider.dart';
 import '../domain/models.dart';
@@ -41,7 +40,15 @@ class BrowseScreen extends StatefulWidget {
 class _BrowseScreenState extends State<BrowseScreen> {
   late Future<List<Category>> categories;
   Future<List<ContentItem>>? items;
-  Category? selected;
+  VoidCallback? endCategoryVisit;
+  Category? _selected;
+  Category? get selected => _selected;
+  set selected(Category? value) {
+    endCategoryVisit?.call();
+    endCategoryVisit = null;
+    _selected = value;
+  }
+
   String search = '';
   String liveMyListGroup = LiveFavouriteGroups.all;
   bool? cardsOverride;
@@ -146,28 +153,14 @@ class _BrowseScreenState extends State<BrowseScreen> {
     });
   }
 
-  Future<void> openRecordings() async {
-    await locks.load();
-    if (!mounted) return;
-    final category = CategoryLocks.recordingsCategory(widget.type);
-    if (locks.hidden(category)) return;
-    if (locks.isLocked(category)) {
-      final pin = await showDialog<String>(
-        context: context,
-        builder: (_) => LockPasswordDialog(locks: locks),
-      );
-      if (!mounted || pin == null || !locks.unlock(category, pin)) return;
-    }
-    if (!mounted) return;
-    await Navigator.of(context).push(
-      SmoothPageRoute<void>(
-        builder: (_) => RecordingsLibraryScreen(
-          provider: widget.provider,
-          type: widget.type,
-        ),
-      ),
-    );
-  }
+  Future<void> openRecordings() => RecordingsLibraryScreen.open(
+    context,
+    widget.provider,
+    (screen) => Navigator.of(
+      context,
+    ).push(SmoothPageRoute<void>(builder: (_) => screen)),
+    type: widget.type,
+  );
 
   Widget recordingsCategory() =>
       locks.hidden(CategoryLocks.recordingsCategory(widget.type))
@@ -179,7 +172,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
             leading: const Icon(Icons.video_library_outlined),
             title: const Text('Recordings'),
             trailing:
-                locks.isLocked(CategoryLocks.recordingsCategory(widget.type))
+                locks.configured(CategoryLocks.recordingsCategory(widget.type))
                 ? const Icon(Icons.lock_outline, size: 18)
                 : null,
             onTap: openRecordings,
@@ -446,6 +439,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
 
   @override
   void dispose() {
+    endCategoryVisit?.call();
     HardwareKeyboard.instance.removeHandler(cardRemoteKeys);
     cardScroll.dispose();
     for (final node in titleNodes.values) {
@@ -488,7 +482,9 @@ class _BrowseScreenState extends State<BrowseScreen> {
       }
       if (selected != null &&
           !selected!.id.startsWith('__') &&
-          locks.isLocked(selected!)) {
+          (locks.hidden(selected!) ||
+              (locks.configured(selected!) &&
+                  !locks.visitingCategory(selected!)))) {
         selected = null;
         items = null;
       }
@@ -502,22 +498,21 @@ class _BrowseScreenState extends State<BrowseScreen> {
   }
 
   Future<void> select(Category category) async {
-    await locks.load();
-    if (!mounted) return;
-    if (locks.isLocked(category)) {
-      final password = await showDialog<String>(
-        context: context,
-        builder: (_) => LockPasswordDialog(locks: locks),
-      );
-      if (!mounted || password == null || !locks.unlock(category, password)) {
-        return;
-      }
+    final close = await requestCategoryAccess(
+      context,
+      widget.provider,
+      category,
+    );
+    if (close == null || !mounted) {
+      close?.call();
+      return;
     }
     setState(() {
       showingMyList = false;
       showingRecent = false;
       showingContinue = false;
       selected = category;
+      endCategoryVisit = close;
       items = loadCategory(category);
       search = '';
     });
@@ -758,7 +753,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
       );
     }
     final category = rows[index - (hasRecent ? 2 : 0)];
-    if (locks.isLocked(category)) {
+    if (locks.configured(category)) {
       return Padding(
         padding: const EdgeInsets.all(12),
         child: FocusCard(
@@ -807,7 +802,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
           if (!locks.hidden(recordings))
             CategorySidebarItem(
               label: 'Recordings',
-              locked: locks.isLocked(recordings),
+              locked: locks.configured(recordings),
               onTap: openRecordings,
             ),
           CategorySidebarItem(
@@ -831,7 +826,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
             CategorySidebarItem(
               key: ValueKey('sidebar:${rows[index].id}'),
               label: rows[index].name,
-              locked: locks.isLocked(rows[index]),
+              locked: locks.configured(rows[index]),
               selected:
                   !showingMyList &&
                   !showingRecent &&
@@ -968,9 +963,15 @@ class _BrowseScreenState extends State<BrowseScreen> {
         );
 
   Future<void> openItem(ContentItem item) async {
-    if (!await requestTitleAccess(context, widget.provider, item) || !mounted) {
-      return;
-    }
+    await withTitleAccess(
+      context,
+      widget.provider,
+      item,
+      () => openAuthorized(item),
+    );
+  }
+
+  Future<void> openAuthorized(ContentItem item) async {
     if (item.type != ContentType.live) {
       await Navigator.of(context).push(
         SmoothPageRoute<void>(

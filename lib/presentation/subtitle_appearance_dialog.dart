@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'package:flutter/material.dart';
 import '../playback/subtitle_customization.dart';
 
@@ -36,10 +37,10 @@ class _SubtitleAppearanceDialogState extends State<SubtitleAppearanceDialog> {
           mainAxisSize: MainAxisSize.min,
           children: [
             DropdownButtonFormField<double>(
-              style: const TextStyle(
+              style: TextStyle(
                 fontFamily: 'Roboto',
                 fontSize: 14,
-                color: Colors.white,
+                color: context.skin.text,
               ),
               initialValue: appearance.size,
               decoration: const InputDecoration(
@@ -65,10 +66,10 @@ class _SubtitleAppearanceDialogState extends State<SubtitleAppearanceDialog> {
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
-              style: const TextStyle(
+              style: TextStyle(
                 fontFamily: 'Roboto',
                 fontSize: 14,
-                color: Colors.white,
+                color: context.skin.text,
               ),
               initialValue: appearance.color,
               decoration: const InputDecoration(
@@ -86,10 +87,10 @@ class _SubtitleAppearanceDialogState extends State<SubtitleAppearanceDialog> {
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
-              style: const TextStyle(
+              style: TextStyle(
                 fontFamily: 'Roboto',
                 fontSize: 14,
-                color: Colors.white,
+                color: context.skin.text,
               ),
               initialValue: appearance.position,
               decoration: const InputDecoration(

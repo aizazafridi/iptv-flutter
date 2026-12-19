@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'artwork_retry.dart';
 import 'details_title.dart';
 import '../data/artwork_repository.dart';
@@ -22,10 +23,6 @@ import 'details_screen.dart';
 import 'my_list_button.dart';
 import 'smooth_page_route.dart';
 import 'title_access.dart';
-
-const _blue = Color(0xff64b5f6);
-const _background = Color(0xff080d15);
-const _secondary = Color(0xffb5bdc9);
 
 /// Uses the provider's ordered episodes and the active profile's existing history.
 class CinematicSeriesDetails extends StatefulWidget {
@@ -359,27 +356,29 @@ class _CinematicSeriesDetailsState extends State<CinematicSeriesDetails> {
 
   ButtonStyle secondaryStyle(double scale) =>
       TextButton.styleFrom(
-        foregroundColor: Colors.white,
-        backgroundColor: const Color(0xc0202833),
+        foregroundColor: context.skin.text,
+        backgroundColor: context.skin.panel(0xc0202833),
         minimumSize: const Size(0, 44),
         padding: const EdgeInsets.symmetric(horizontal: 18),
         textStyle: TextStyle(fontSize: 19 * scale, fontWeight: FontWeight.w500),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        side: const BorderSide(color: Colors.white24),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(context.skin.radius(8)),
+        ),
+        side: BorderSide(color: context.skin.subtleBorder),
       ).copyWith(
-        animationDuration: const Duration(milliseconds: 240),
+        animationDuration: context.skin.motion(240),
         side: WidgetStateProperty.resolveWith(
           (states) => BorderSide(
             color: states.contains(WidgetState.focused)
-                ? _blue
-                : Colors.white24,
+                ? context.skin.accent
+                : context.skin.subtleBorder,
             width: states.contains(WidgetState.focused) ? 2 : 1,
           ),
         ),
         overlayColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.focused)
-              ? const Color(0x3364b5f6)
-              : Colors.white10,
+              ? context.skin.tint(0x3364b5f6)
+              : context.skin.ink(Colors.white10),
         ),
       );
   Widget heading(String text, double scale) => Padding(
@@ -406,9 +405,9 @@ class _CinematicSeriesDetailsState extends State<CinematicSeriesDetails> {
     final activeEpisodes = visible;
     final cardWidth = (290 * scale).clamp(220.0, 334.0);
     return ColoredBox(
-      color: _background,
+      color: context.skin.canvas(0xff080d15),
       child: DefaultTextStyle(
-        style: const TextStyle(fontFamily: 'Roboto', color: Colors.white),
+        style: TextStyle(fontFamily: 'Roboto', color: context.skin.text),
         child: Stack(
           children: [
             if (image != null)
@@ -443,9 +442,9 @@ class _CinematicSeriesDetailsState extends State<CinematicSeriesDetails> {
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       colors: [
-                        _background,
-                        const Color(0xee080d15),
-                        const Color(0x22080d15),
+                        context.skin.canvas(0xff080d15),
+                        context.skin.canvas(0xee080d15),
+                        context.skin.canvas(0x22080d15),
                       ],
                       stops: const [0, .38, 1],
                     ),
@@ -460,7 +459,10 @@ class _CinematicSeriesDetailsState extends State<CinematicSeriesDetails> {
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
-                      colors: const [Colors.transparent, _background],
+                      colors: [
+                        Colors.transparent,
+                        context.skin.canvas(0xff080d15),
+                      ],
                       stops: const [.25, .9],
                     ),
                   ),
@@ -514,7 +516,7 @@ class _CinematicSeriesDetailsState extends State<CinematicSeriesDetails> {
                           ].where((s) => s.isNotEmpty).join(' \u00b7 '),
                           style: TextStyle(
                             fontSize: 18 * scale,
-                            color: _secondary,
+                            color: context.skin.dim(0xffb5bdc9),
                           ),
                         ),
                         Padding(
@@ -545,7 +547,7 @@ class _CinematicSeriesDetailsState extends State<CinematicSeriesDetails> {
                               movieDisplayRating(info.rating),
                               style: TextStyle(
                                 fontSize: 18 * scale,
-                                color: _secondary,
+                                color: context.skin.dim(0xffb5bdc9),
                               ),
                             ),
                           ),
@@ -561,7 +563,7 @@ class _CinematicSeriesDetailsState extends State<CinematicSeriesDetails> {
                             style: TextStyle(
                               fontSize: 20 * scale,
                               height: 1.4,
-                              color: _secondary,
+                              color: context.skin.dim(0xffb5bdc9),
                             ),
                           ),
                         ),
@@ -599,8 +601,12 @@ class _CinematicSeriesDetailsState extends State<CinematicSeriesDetails> {
                                 : () => playEpisode(target, false),
                             style:
                                 FilledButton.styleFrom(
-                                  backgroundColor: const Color(0xfff2f4f7),
-                                  foregroundColor: const Color(0xff10151c),
+                                  backgroundColor: context.skin.highlight(
+                                    const Color(0xfff2f4f7),
+                                  ),
+                                  foregroundColor: context.skin.foreground(
+                                    const Color(0xff10151c),
+                                  ),
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 16,
                                     vertical: 8,
@@ -614,16 +620,16 @@ class _CinematicSeriesDetailsState extends State<CinematicSeriesDetails> {
                                     fontWeight: FontWeight.w500,
                                   ),
                                   shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(8),
+                                    borderRadius: BorderRadius.circular(
+                                      context.skin.radius(8),
+                                    ),
                                   ),
-                                  side: const BorderSide(
-                                    color: _blue,
+                                  side: BorderSide(
+                                    color: context.skin.accent,
                                     width: 2,
                                   ),
                                 ).copyWith(
-                                  animationDuration: const Duration(
-                                    milliseconds: 170,
-                                  ),
+                                  animationDuration: context.skin.motion(170),
                                 ),
                             icon: const Icon(Icons.play_arrow_rounded),
                             label: Text(
@@ -686,15 +692,15 @@ class _CinematicSeriesDetailsState extends State<CinematicSeriesDetails> {
                                           saved.duration.inMilliseconds)
                                       .clamp(0, 1),
                               minHeight: 3,
-                              color: _blue,
-                              backgroundColor: Colors.white24,
+                              color: context.skin.accent,
+                              backgroundColor: context.skin.subtleBorder,
                             ),
                             const SizedBox(height: 5),
                             Text(
                               '${((saved.duration - saved.position).inSeconds / 60).ceil()} min left',
                               style: TextStyle(
                                 fontSize: 16 * scale,
-                                color: _secondary,
+                                color: context.skin.dim(0xffb5bdc9),
                               ),
                             ),
                           ],
@@ -752,8 +758,8 @@ class _CinematicSeriesDetailsState extends State<CinematicSeriesDetails> {
                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             backgroundColor: WidgetStatePropertyAll(
                               seasons[index] == season
-                                  ? const Color(0xff245d88)
-                                  : const Color(0xff202833),
+                                  ? context.skin.active(const Color(0xff245d88))
+                                  : context.skin.panel(0xff202833),
                             ),
                           ),
                           onPressed: () =>
@@ -810,19 +816,16 @@ class _CinematicSeriesDetailsState extends State<CinematicSeriesDetails> {
                           artworkService: widget.artworkService,
                           focusNode: node,
                           onPressed: () async {
-                            if (!await requestTitleAccess(
-                                  context,
-                                  widget.provider,
-                                  related[index],
-                                ) ||
-                                !context.mounted) {
-                              return;
-                            }
-                            await Navigator.of(context).push(
-                              SmoothPageRoute(
-                                builder: (_) => DetailsScreen(
-                                  provider: widget.provider,
-                                  item: related[index],
+                            await withTitleAccess(
+                              context,
+                              widget.provider,
+                              related[index],
+                              () => Navigator.of(context).push(
+                                SmoothPageRoute(
+                                  builder: (_) => DetailsScreen(
+                                    provider: widget.provider,
+                                    item: related[index],
+                                  ),
                                 ),
                               ),
                             );
@@ -841,7 +844,7 @@ class _CinematicSeriesDetailsState extends State<CinematicSeriesDetails> {
               child: IconButton(
                 tooltip: 'Back',
                 onPressed: () => Navigator.of(context).maybePop(),
-                icon: const Icon(Icons.arrow_back, color: Colors.white),
+                icon: Icon(Icons.arrow_back, color: context.skin.text),
               ),
             ),
           ],
@@ -889,8 +892,10 @@ class _EpisodeCard extends StatelessWidget {
       onLongPress: onInfo,
       style: TextButton.styleFrom(
         padding: EdgeInsets.zero,
-        foregroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        foregroundColor: context.skin.text,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(context.skin.radius(10)),
+        ),
       ),
       child: Builder(
         builder: (context) {
@@ -901,19 +906,19 @@ class _EpisodeCard extends StatelessWidget {
                         entry!.duration.inMilliseconds)
                     .clamp(0.0, 1.0);
           return AnimatedScale(
-            scale: focused ? 1.04 : 1,
-            duration: const Duration(milliseconds: 240),
+            scale: focused ? context.skin.zoom(1.04) : 1,
+            duration: context.skin.motion(240),
             curve: Curves.easeOutCubic,
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 240),
+              duration: context.skin.motion(240),
               curve: Curves.easeOutCubic,
               decoration: BoxDecoration(
                 color: focused
-                    ? const Color(0xff29394b)
-                    : const Color(0xff202833),
-                borderRadius: BorderRadius.circular(10),
+                    ? context.skin.active(const Color(0xff29394b))
+                    : context.skin.panel(0xff202833),
+                borderRadius: BorderRadius.circular(context.skin.radius(10)),
                 border: Border.all(
-                  color: focused ? _blue : Colors.transparent,
+                  color: focused ? context.skin.accent : Colors.transparent,
                   width: 3,
                 ),
                 boxShadow: focused
@@ -944,8 +949,13 @@ class _EpisodeCard extends StatelessWidget {
                               bottom: 8,
                               child: DecoratedBox(
                                 decoration: BoxDecoration(
-                                  color: Colors.black87,
-                                  borderRadius: BorderRadius.circular(4),
+                                  color: context.skin.base(
+                                    Colors.black87,
+                                    context.skin.controls,
+                                  ),
+                                  borderRadius: BorderRadius.circular(
+                                    context.skin.radius(4),
+                                  ),
                                 ),
                                 child: Padding(
                                   padding: const EdgeInsets.symmetric(
@@ -960,14 +970,14 @@ class _EpisodeCard extends StatelessWidget {
                               ),
                             ),
                           if (fraction >= 1)
-                            const Positioned(
+                            Positioned(
                               top: 6,
                               right: 6,
                               child: Tooltip(
                                 message: 'Watched',
                                 child: Icon(
                                   Icons.check_circle,
-                                  color: Colors.white,
+                                  color: context.skin.text,
                                   size: 22,
                                 ),
                               ),
@@ -980,8 +990,10 @@ class _EpisodeCard extends StatelessWidget {
                               child: LinearProgressIndicator(
                                 value: fraction,
                                 minHeight: 3,
-                                color: _blue,
-                                backgroundColor: Colors.white24,
+                                color: context.skin.accent,
+                                backgroundColor: context.skin.ink(
+                                  Colors.white24,
+                                ),
                               ),
                             ),
                         ],
@@ -1011,7 +1023,7 @@ class _EpisodeCard extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 16 * scale,
-                                color: _secondary,
+                                color: context.skin.dim(0xffb5bdc9),
                               ),
                             ),
                           ),
@@ -1022,7 +1034,7 @@ class _EpisodeCard extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 14 * scale,
-                                color: _blue,
+                                color: context.skin.accent,
                               ),
                             ),
                         ],
@@ -1058,15 +1070,17 @@ class _RelatedSeries extends StatelessWidget {
     onPressed: onPressed,
     style: TextButton.styleFrom(
       padding: const EdgeInsets.all(3),
-      foregroundColor: Colors.white,
+      foregroundColor: context.skin.text,
     ),
     child: Builder(
       builder: (context) => AnimatedContainer(
-        duration: const Duration(milliseconds: 240),
+        duration: context.skin.motion(240),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(context.skin.radius(8)),
           border: Border.all(
-            color: Focus.of(context).hasFocus ? _blue : Colors.transparent,
+            color: Focus.of(context).hasFocus
+                ? context.skin.accent
+                : Colors.transparent,
             width: 2,
           ),
         ),
@@ -1074,7 +1088,7 @@ class _RelatedSeries extends StatelessWidget {
           children: [
             Expanded(
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(context.skin.radius(6)),
                 child: CatalogPosterArtwork(
                   item: item,
                   provider: provider,
@@ -1105,28 +1119,46 @@ class SeriesDetailsSkeleton extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(
     label: 'Loading series details',
     child: ColoredBox(
-      color: _background,
+      color: context.skin.canvas(0xff080d15),
       child: Padding(
         padding: const EdgeInsets.all(40),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const SizedBox(height: 24),
-            Container(width: 300, height: 48, color: const Color(0xff202833)),
+            Container(
+              width: 300,
+              height: 48,
+              color: context.skin.panel(0xff202833),
+            ),
             const SizedBox(height: 16),
-            Container(width: 420, height: 18, color: const Color(0xff202833)),
+            Container(
+              width: 420,
+              height: 18,
+              color: context.skin.panel(0xff202833),
+            ),
             const SizedBox(height: 16),
-            Container(width: 420, height: 60, color: const Color(0xff151d28)),
+            Container(
+              width: 420,
+              height: 60,
+              color: context.skin.panel(0xff151d28),
+            ),
             const SizedBox(height: 20),
-            Container(width: 180, height: 44, color: const Color(0xff202833)),
+            Container(
+              width: 180,
+              height: 44,
+              color: context.skin.panel(0xff202833),
+            ),
             const SizedBox(height: 24),
             Expanded(
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: 4,
                 separatorBuilder: (_, _) => const SizedBox(width: 18),
-                itemBuilder: (_, _) =>
-                    Container(width: 220, color: const Color(0xff151d28)),
+                itemBuilder: (_, _) => Container(
+                  width: 220,
+                  color: context.skin.panel(0xff151d28),
+                ),
               ),
             ),
           ],

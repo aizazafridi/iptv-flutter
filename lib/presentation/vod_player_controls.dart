@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -153,14 +154,14 @@ class VodPlayerControls extends StatelessWidget {
             constraints: BoxConstraints(
               minHeight: overlayHeightFor(MediaQuery.sizeOf(context).height),
             ),
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 colors: [
                   Colors.transparent,
-                  Color(0xb3000000),
-                  Color(0xf0000000),
+                  context.skin.canvas(0xb3000000),
+                  context.skin.canvas(0xf0000000),
                 ],
                 stops: [0, .35, 1],
               ),
@@ -177,11 +178,11 @@ class VodPlayerControls extends StatelessWidget {
                     displayTitle(title, metadata),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontFamily: 'Roboto',
                       fontSize: 22,
                       fontWeight: FontWeight.w500,
-                      color: Colors.white,
+                      color: context.skin.text,
                     ),
                   ),
                   if (metadata.isNotEmpty)
@@ -191,10 +192,10 @@ class VodPlayerControls extends StatelessWidget {
                         metadata,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontFamily: 'Roboto',
                           fontSize: 12.5,
-                          color: Color(0xffb4becc),
+                          color: context.skin.dim(0xffb4becc),
                         ),
                       ),
                     ),
@@ -203,7 +204,7 @@ class VodPlayerControls extends StatelessWidget {
                       alignment: Alignment.center,
                       child: Text(
                         'Seek to $positionLabel \u00b7 OK confirm \u00b7 Back cancel',
-                        style: const TextStyle(color: Colors.white),
+                        style: TextStyle(color: context.skin.text),
                       ),
                     ),
                   ListenableBuilder(
@@ -211,9 +212,11 @@ class VodPlayerControls extends StatelessWidget {
                     builder: (_, _) => SliderTheme(
                       data: SliderTheme.of(context).copyWith(
                         trackHeight: 3,
-                        activeTrackColor: const Color(0xff64b5f6),
-                        inactiveTrackColor: const Color(0xff454f5d),
-                        thumbColor: const Color(0xff64b5f6),
+                        activeTrackColor: context.skin.accent,
+                        inactiveTrackColor: context.skin.active(
+                          const Color(0xff454f5d),
+                        ),
+                        thumbColor: context.skin.accent,
                         thumbShape: RoundSliderThumbShape(
                           enabledThumbRadius: seekFocus.hasFocus ? 7 : 0,
                         ),
@@ -236,16 +239,16 @@ class VodPlayerControls extends StatelessWidget {
                     children: [
                       Text(
                         positionLabel,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12.5,
-                          color: Color(0xffb4becc),
+                          color: context.skin.dim(0xffb4becc),
                         ),
                       ),
                       Text(
                         durationLabel,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12.5,
-                          color: Color(0xffb4becc),
+                          color: context.skin.dim(0xffb4becc),
                         ),
                       ),
                     ],
@@ -401,10 +404,12 @@ class _VodActionState extends State<_VodAction> {
     final enabled = widget.callback != null;
     final focused = node.hasFocus;
     final iconColor = !enabled
-        ? Colors.white30
+        ? context.skin.ink(Colors.white30)
         : focused
-        ? const Color(0xff111820)
-        : Colors.white;
+        ? context.skin.prefs.originalColors
+              ? const Color(0xff111820)
+              : context.skin.onAccent
+        : context.skin.text;
     return SizedBox(
       width: widget.primary ? 42 : 64,
       height: 62,
@@ -440,32 +445,31 @@ class _VodActionState extends State<_VodAction> {
           child: InkWell(
             canRequestFocus: false,
             onTap: widget.callback,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(context.skin.radius(10)),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 AnimatedContainer(
                   key: widget.primary ? const ValueKey('vod-play-pause') : null,
-                  duration: const Duration(milliseconds: 160),
+                  duration: context.skin.motion(160),
                   curve: Curves.easeOut,
                   width: widget.primary ? 42 : 60,
                   height: widget.primary ? 42 : 34,
                   decoration: BoxDecoration(
+                    boxShadow: context.skin.shadow(focused),
                     color: focused
-                        ? const Color(0xfff0f4f8)
+                        ? context.skin.highlight(const Color(0xfff0f4f8))
                         : widget.primary
-                        ? Colors.white24
+                        ? context.skin.subtleBorder
                         : Colors.transparent,
                     shape: widget.primary
                         ? BoxShape.circle
                         : BoxShape.rectangle,
                     borderRadius: widget.primary
                         ? null
-                        : BorderRadius.circular(10),
+                        : BorderRadius.circular(context.skin.radius(10)),
                     border: Border.all(
-                      color: focused
-                          ? const Color(0xff64b5f6)
-                          : Colors.transparent,
+                      color: focused ? context.skin.accent : Colors.transparent,
                       width: 2,
                     ),
                   ),
@@ -507,7 +511,7 @@ class _VodActionState extends State<_VodAction> {
                 const SizedBox(height: 3),
                 AnimatedOpacity(
                   opacity: focused ? 1 : 0,
-                  duration: const Duration(milliseconds: 150),
+                  duration: context.skin.motion(150),
                   child: Text(
                     widget.label.startsWith('Rewind ')
                         ? 'Rewind'
@@ -516,11 +520,11 @@ class _VodActionState extends State<_VodAction> {
                         : widget.label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontFamily: 'Roboto',
                       fontSize: 11.5,
                       height: 1.0,
-                      color: Colors.white,
+                      color: context.skin.text,
                     ),
                   ),
                 ),

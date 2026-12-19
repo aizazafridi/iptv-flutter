@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import '../application/browsing_mode.dart';
 import 'live_group_manager.dart';
 import 'package:flutter/material.dart';
@@ -146,9 +147,11 @@ class _MembershipState extends State<_Membership> {
   Widget build(BuildContext context) => PopScope(
     canPop: !busy,
     child: AlertDialog(
-      backgroundColor: const Color(0xff1b222d),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: const Column(
+      backgroundColor: context.skin.panel(0xff1b222d),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(context.skin.radius(16)),
+      ),
+      title: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
@@ -158,7 +161,7 @@ class _MembershipState extends State<_Membership> {
           SizedBox(height: 5),
           Text(
             'Choose where to save this channel',
-            style: TextStyle(fontSize: 13, color: Color(0xffaab8c9)),
+            style: TextStyle(fontSize: 13, color: context.skin.dim(0xffaab8c9)),
           ),
         ],
       ),
@@ -195,7 +198,10 @@ class _MembershipState extends State<_Membership> {
                 general || selected.isNotEmpty
                     ? 'All Favorites: Included'
                     : 'All Favorites: Not saved',
-                style: const TextStyle(fontSize: 12, color: Color(0xffaab8c9)),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: context.skin.dim(0xffaab8c9),
+                ),
               ),
               const SizedBox(height: 6),
               Expanded(
@@ -232,7 +238,10 @@ class _MembershipState extends State<_Membership> {
               ),
               Text(
                 'Saved to ${selected.length} ${selected.length == 1 ? 'group' : 'groups'}',
-                style: const TextStyle(fontSize: 12, color: Color(0xffaab8c9)),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: context.skin.dim(0xffaab8c9),
+                ),
               ),
               if (error != null)
                 Text(
@@ -265,10 +274,10 @@ class _MembershipState extends State<_Membership> {
 
 Widget liveGroupsTheme(BuildContext context, Widget child) => Theme(
   data: Theme.of(context).copyWith(
-    colorScheme: const ColorScheme.dark(
-      primary: Color(0xff64b5f6),
-      onPrimary: Color(0xff0d121b),
-      surface: Color(0xff1b222d),
+    colorScheme: ColorScheme.dark(
+      primary: context.skin.accent,
+      onPrimary: context.skin.canvas(0xff0d121b),
+      surface: context.skin.panel(0xff1b222d),
     ),
   ),
   child: child,
@@ -327,18 +336,16 @@ class _LiveGroupRowState extends State<LiveGroupRow> {
             }
           },
           style: TextButton.styleFrom(
-            foregroundColor: Colors.white,
+            foregroundColor: context.skin.text,
             minimumSize: const Size(double.infinity, 44),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
             backgroundColor: node.hasFocus
-                ? const Color(0xff30445d)
-                : const Color(0xff252f3d),
+                ? context.skin.active(const Color(0xff30445d))
+                : context.skin.raised(0xff252f3d),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(9),
+              borderRadius: BorderRadius.circular(context.skin.radius(9)),
               side: BorderSide(
-                color: node.hasFocus
-                    ? const Color(0xff64b5f6)
-                    : Colors.transparent,
+                color: node.hasFocus ? context.skin.accent : Colors.transparent,
                 width: 2,
               ),
             ),
@@ -358,9 +365,9 @@ class _LiveGroupRowState extends State<LiveGroupRow> {
                     if (widget.subtitle != null)
                       Text(
                         widget.subtitle!,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
-                          color: Color(0xffaab8c9),
+                          color: context.skin.dim(0xffaab8c9),
                         ),
                       ),
                   ],
@@ -372,8 +379,8 @@ class _LiveGroupRowState extends State<LiveGroupRow> {
                     ? Icons.check_circle_outline
                     : Icons.circle_outlined,
                 color: widget.selected
-                    ? const Color(0xff64b5f6)
-                    : Colors.white38,
+                    ? context.skin.accent
+                    : context.skin.disabledText,
                 size: 20,
               ),
             ],

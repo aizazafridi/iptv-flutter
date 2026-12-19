@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -83,9 +84,9 @@ class _PhoneCompanionPanelState extends State<PhoneCompanionPanel> {
                           for (final url in s.urls)
                             SelectableText(
                               url,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 16,
-                                color: Color(0xff83bfff),
+                                color: context.skin.tint(0xff83bfff),
                               ),
                             ),
                           const SizedBox(height: 12),
@@ -118,9 +119,12 @@ class _PhoneCompanionPanelState extends State<PhoneCompanionPanel> {
                   onPressed: busy ? null : () => setState(s.newCode),
                   child: const Text('New pairing code'),
                 ),
-                const Text(
+                Text(
                   'Access ends when you disconnect phones, switch profiles, or close Streamora. Keep this screen open to pair. You can then send titles while browsing or watching.',
-                  style: TextStyle(fontSize: 12, color: Colors.white70),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: context.skin.secondaryText,
+                  ),
                 ),
               ],
               if (error != null)

@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'package:flutter/material.dart';
 import '../domain/sports.dart';
 import '../data/artwork_repository.dart';
@@ -35,10 +36,10 @@ class SportsTeamIdentity extends StatelessWidget {
     final fallback = Center(
       child: Text(
         initials,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 15,
           fontWeight: FontWeight.w700,
-          color: Color(0xff9acfff),
+          color: context.skin.tint(0xff9acfff),
         ),
       ),
     );
@@ -50,8 +51,8 @@ class SportsTeamIdentity extends StatelessWidget {
             height: 40,
             padding: const EdgeInsets.all(3),
             decoration: BoxDecoration(
-              color: const Color(0xff142e48),
-              borderRadius: BorderRadius.circular(9),
+              color: context.skin.panel(0xff142e48),
+              borderRadius: BorderRadius.circular(context.skin.radius(9)),
             ),
             child: image == null
                 ? fallback
@@ -76,11 +77,11 @@ class SportsTeamIdentity extends StatelessWidget {
             name,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 13,
               height: 1.1,
               fontWeight: FontWeight.w600,
-              color: Colors.white,
+              color: context.skin.text,
             ),
           ),
         ),
@@ -93,11 +94,11 @@ class SportsScoreboard extends StatelessWidget {
   final SportsEvent event;
   final bool lite;
   const SportsScoreboard({super.key, required this.event, required this.lite});
-  Widget innings(String? score) {
+  Widget innings(BuildContext context, String? score) {
     if (score == null) {
-      return const Text(
+      return Text(
         '-',
-        style: TextStyle(color: Colors.white54, fontSize: 20),
+        style: TextStyle(color: context.skin.mutedText, fontSize: 20),
       );
     }
     final rows = score.split(' / ');
@@ -115,16 +116,16 @@ class SportsScoreboard extends StatelessWidget {
                   : 21,
               height: 1.05,
               fontWeight: FontWeight.w700,
-              color: Colors.white,
+              color: context.skin.text,
             ),
           ),
           if (RegExp(r'\(([^)]*)\)$').hasMatch(rows[i]))
             Text(
               '${rows.length > 1 ? 'Innings ${i + 1} - ' : ''}${RegExp(r'\(([^)]*)\)$').firstMatch(rows[i])!.group(1)} overs',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 10,
                 height: 1.1,
-                color: Color(0xffb0c4dc),
+                color: context.skin.dim(0xffb0c4dc),
               ),
             ),
         ],
@@ -155,7 +156,7 @@ class SportsScoreboard extends StatelessWidget {
                   lite: lite,
                 ),
                 const SizedBox(height: 7),
-                innings(side ? home : away),
+                innings(context, side ? home : away),
               ],
             ),
           ),

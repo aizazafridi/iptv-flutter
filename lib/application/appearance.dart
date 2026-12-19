@@ -1,3 +1,4 @@
+import 'theme_preferences.dart';
 import '../data/app_storage.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -15,6 +16,37 @@ class AppAppearance extends ChangeNotifier {
   };
   final FlutterSecureStorage storage;
   AppAppearance({this.storage = const AppStorage()});
+  ThemePreferences preferences = const ThemePreferences();
+  Future<void> restoreStartup() async {
+    try {
+      final id = await storage.read(key: 'last_selected_profile');
+      if (id != null) await activate(id);
+    } catch (_) {
+      // Unavailable secure storage should not prevent startup.
+    }
+  }
+
+  Future<void> apply(ThemePreferences next, {bool reset = false}) async {
+    final target = scope;
+    preferences = next;
+    error = null;
+    if (reset) selected = 'Midnight';
+    notifyListeners();
+    try {
+      final backgroundKey = key('app_background');
+      await storage.write(
+        key: key('appearance'),
+        value: jsonEncode(next.toJson()),
+      );
+      if (reset) await storage.write(key: backgroundKey, value: 'Midnight');
+    } catch (_) {
+      if (!_disposed && target == scope) {
+        error = 'Appearance changed, but could not be saved. Please retry.';
+        notifyListeners();
+      }
+    }
+  }
+
   String selected = 'Midnight';
   final Set<ContentType> cardViews = {};
   bool usesCards(ContentType type) => cardViews.contains(type);
@@ -24,6 +56,7 @@ class AppAppearance extends ChangeNotifier {
   String key(String name) => scope == null ? name : '$name:$scope';
   Future<void> activate(String? profileId, {bool migrateLegacy = false}) async {
     scope = profileId;
+    preferences = const ThemePreferences();
     selected = 'Midnight';
     cardViews.clear();
     error = null;
@@ -50,11 +83,21 @@ class AppAppearance extends ChangeNotifier {
 
   Future<void> load() async {
     try {
+      final target = scope;
+      final raw = await storage.read(key: key('appearance'));
+      if (_disposed || target != scope) return;
+      try {
+        preferences = ThemePreferences.decode(
+          raw == null ? null : jsonDecode(raw),
+        );
+      } on FormatException {
+        preferences = const ThemePreferences();
+      }
       final saved = await storage.read(key: key('app_background'));
-      if (_disposed) return;
+      if (_disposed || scope != target) return;
       if (backgrounds.containsKey(saved)) selected = saved!;
       final layout = await storage.read(key: key('app_card_views'));
-      if (_disposed) return;
+      if (_disposed || scope != target) return;
       if (layout != null) {
         final names = jsonDecode(layout);
         if (names is List) {

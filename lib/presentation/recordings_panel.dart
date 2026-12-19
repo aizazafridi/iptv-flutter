@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'package:flutter/material.dart';
 import 'compact_player_panel_theme.dart';
 import '../data/recorded_segments.dart';
@@ -57,12 +58,15 @@ class RecordingsPanel extends StatelessWidget {
     child: SizedBox(
       width: 280,
       child: Material(
-        color: Colors.black.withValues(alpha: 0.65),
-        borderRadius: BorderRadius.circular(16),
+        color: context.skin.base(
+          Colors.black.withValues(alpha: .65),
+          context.skin.controls,
+        ),
+        borderRadius: BorderRadius.circular(context.skin.radius(16)),
         child: Padding(
           padding: const EdgeInsets.all(8),
           child: Theme(
-            data: compactPlayerPanelTheme(),
+            data: compactPlayerPanelTheme(context),
             child: ListenableBuilder(
               listenable: segments,
               builder: (context, _) {

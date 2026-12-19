@@ -72,6 +72,8 @@ class CategoryLocks extends ChangeNotifier {
   bool titleHidden(ContentItem item) => _hiddenTitles.contains(titleKey(item));
   bool get needsPinUpgrade =>
       hasPassword && !RegExp(r'^[0-9]{6}$').hasMatch(_password);
+  bool hasProtectedTitles(ContentType type) =>
+      _titles.any((key) => key.startsWith('${type.name}:'));
   bool titleConfigured(ContentItem item) => _titles.contains(titleKey(item));
   bool titleLocked(ContentItem item) =>
       titleConfigured(item) && !_unlockedTitles.contains(titleKey(item));
@@ -81,6 +83,28 @@ class CategoryLocks extends ChangeNotifier {
       ? _hidden.any((value) => value.endsWith(':__streamora_recordings__'))
       : _hidden.contains(key(category));
   final Set<String> _unlocked = {};
+
+  // Visit grants are only for provider calls. They never change the lock
+  // indicators or the visibility of restricted items in shared catalogues.
+  final _visits = <Object, String>{};
+  bool visitingCategory(Category category) =>
+      _visits.containsValue('category:${key(category)}');
+  bool visitingItem(ContentItem item) =>
+      _visits.containsValue('item:${titleKey(item)}');
+
+  void Function()? beginVisit(
+    String pin, {
+    Category? category,
+    ContentItem? item,
+  }) {
+    if (!check(pin) || (category == null) == (item == null)) return null;
+    final token = Object();
+    _visits[token] = category != null
+        ? 'category:${key(category)}'
+        : 'item:${titleKey(item!)}';
+    return () => _visits.remove(token);
+  }
+
   Future<void> reload() async {
     await _loading;
     _password = '';
@@ -91,6 +115,7 @@ class CategoryLocks extends ChangeNotifier {
     _titles = {};
     _hidden = {};
     _hiddenTitles = {};
+    _visits.clear();
     _unlocked.clear();
     _unlockedTitles.clear();
     _loading = null;
@@ -107,10 +132,17 @@ class CategoryLocks extends ChangeNotifier {
       : _locked.contains(key(category));
   bool isLocked(Category category) =>
       configured(category) && !_unlocked.contains(key(category));
-  bool hasLocks(ContentType type) =>
-      _locked.any((key) => key.startsWith('${type.name}:'));
-  bool hasHidden(ContentType type) =>
-      _hidden.any((key) => key.startsWith('${type.name}:'));
+  // Recordings is a local screen. Its lock never requires looking up a
+  // saved channel's category in the provider's full catalogue.
+  bool _hasProviderCategory(Set<String> keys, ContentType type) {
+    if (keys.isEmpty) return false;
+    final prefix = '${type.name}:';
+    final recordings = '$prefix${recordingsCategory(type).id}';
+    return keys.any((key) => key.startsWith(prefix) && key != recordings);
+  }
+
+  bool hasLocks(ContentType type) => _hasProviderCategory(_locked, type);
+  bool hasHidden(ContentType type) => _hasProviderCategory(_hidden, type);
   bool check(String password) => _password.isNotEmpty && password == _password;
   Future<void> load() => _loading ??= () async {
     final saved = await storage.read(key: 'category_locks:$scope');
@@ -155,6 +187,7 @@ class CategoryLocks extends ChangeNotifier {
     }
     await _save(password, _locked);
     _password = password;
+    _visits.clear();
     _unlocked.clear();
     _unlockedTitles.clear();
     notifyListeners();
@@ -187,6 +220,7 @@ class CategoryLocks extends ChangeNotifier {
     }
     await _save(_password, updated);
     _locked = updated;
+    _visits.removeWhere((_, value) => value == 'category:${key(category)}');
     _unlocked.remove(key(category));
     notifyListeners();
   }
@@ -233,6 +267,7 @@ class CategoryLocks extends ChangeNotifier {
       _titles = previous;
       rethrow;
     }
+    _visits.removeWhere((_, value) => value == 'item:${titleKey(item)}');
     _unlockedTitles.remove(titleKey(item));
     notifyListeners();
   }
@@ -283,12 +318,26 @@ class CategoryLocks extends ChangeNotifier {
     notifyListeners();
   }
 
+  RecentVisibility recentVisibility(ContentType type) {
+    final prefix = '${type.name}:';
+    Set<String> ids(Iterable<String> keys) => {
+      for (final key in keys)
+        if (key.startsWith(prefix)) key.substring(prefix.length),
+    };
+    return (
+      excludedTitles: ids(_hiddenTitles.followedBy(_titles)),
+      excludedCategories: ids(_hidden.followedBy(_locked)),
+      allowedCategories: kidsProfile ? ids(allowedKidsCategories) : null,
+      requireCategory: kidsProfile || hasLocks(type),
+    );
+  }
+
   Future<List<ContentItem>> visibleItems(
     List<ContentItem> items, {
     bool excludeConfiguredLocks = false,
   }) async {
     await load();
-    return items.where((item) {
+    bool visible(ContentItem item) {
       if (!allowsItem(item) || titleHidden(item)) return false;
       if (excludeConfiguredLocks &&
           (titleConfigured(item) ||
@@ -300,9 +349,23 @@ class CategoryLocks extends ChangeNotifier {
           hidden(Category(item.categoryId!, '', item.type))) {
         return false;
       }
-      if (!hasLocks(item.type)) return true;
-      if (item.categoryId == null) return false;
+      if (item.categoryId == null) return !hasLocks(item.type);
+      if (_locked.isEmpty) return true;
       return !isLocked(Category(item.categoryId!, '', item.type));
-    }).toList();
+    }
+
+    if (!kidsProfile &&
+        _hiddenTitles.isEmpty &&
+        _hidden.isEmpty &&
+        _locked.isEmpty &&
+        (!excludeConfiguredLocks || _titles.isEmpty)) {
+      return items;
+    }
+    final result = <ContentItem>[];
+    for (var i = 0; i < items.length; i++) {
+      if (i > 0 && i % 256 == 0) await Future<void>.delayed(Duration.zero);
+      if (visible(items[i])) result.add(items[i]);
+    }
+    return result;
   }
 }

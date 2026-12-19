@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -217,7 +218,7 @@ class _SharedArtworkImageState extends State<SharedArtworkImage> {
 
   Widget empty() =>
       widget.placeholder?.call(context, url) ??
-      const ColoredBox(color: Color(0xff1b2431));
+      ColoredBox(color: context.skin.panel(0xff1b2431));
   @override
   Widget build(BuildContext context) {
     if (!near || BrowsingModeSettings.instance.lite) {

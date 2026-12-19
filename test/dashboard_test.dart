@@ -13,7 +13,7 @@ import 'package:iptv_flutter/application/appearance.dart';
 import 'package:iptv_flutter/data/credential_store.dart';
 import 'package:iptv_flutter/domain/models.dart';
 import 'package:iptv_flutter/presentation/home_screen.dart';
-import 'package:iptv_flutter/presentation/browse_screen.dart';
+import 'package:iptv_flutter/presentation/series_catalog_screen.dart';
 import 'widget_test.dart' show FakeProvider;
 
 void main() {
@@ -131,7 +131,7 @@ void main() {
       final focused = Focus.of(tester.element(movie));
       focused.requestFocus();
       await tester.pumpAndSettle();
-      expect(find.text('S'), findsOneWidget);
+      expect(find.text('Streamora'), findsOneWidget);
       await tester.ensureVisible(movie);
       await tester.tap(movie);
       await tester.pumpAndSettle();
@@ -176,11 +176,15 @@ void main() {
     expect(find.text('Recently added ? Movies'), findsNothing);
     expect(find.text('Recently added ? Series'), findsNothing);
     expect(find.text('Continue watching'), findsOneWidget);
-    const navigation = ['Home', 'Live TV', 'Movies', 'Series', 'TV Guide'];
+    const navigation = ['Home', 'Live TV', 'TV Guide', 'Movies', 'Series'];
     for (var i = 1; i < navigation.length; i++) {
       expect(
-        tester.getTopLeft(find.byTooltip(navigation[i])).dy,
-        greaterThan(tester.getTopLeft(find.byTooltip(navigation[i - 1])).dy),
+        tester.getTopLeft(find.widgetWithText(TextButton, navigation[i])).dy,
+        greaterThan(
+          tester
+              .getTopLeft(find.widgetWithText(TextButton, navigation[i - 1]))
+              .dy,
+        ),
       );
     }
     expect(find.byTooltip('Settings'), findsOneWidget);
@@ -191,7 +195,7 @@ void main() {
     final onNow = tester.getRect(
       find.byKey(const ValueKey('dashboard-on-now')),
     );
-    expect(feature.width / onNow.width, closeTo(1.5, .01));
+    expect(feature.width / onNow.width, closeTo(2, .01));
     expect(onNow.left - feature.right, closeTo(18, .1));
     expect(find.byType(AppBar), findsNothing);
     expect(find.text('Recently Added Movies'), findsNothing);
@@ -210,9 +214,12 @@ void main() {
     );
 
     expect(tester.takeException(), isNull);
-    await tester.tap(find.byTooltip('Movies'));
+    await tester.tap(find.text('Movies'));
     await tester.pumpAndSettle();
-    expect(find.byType(BrowseScreen), findsOneWidget);
+    expect(
+      tester.widget<SeriesCatalogScreen>(find.byType(SeriesCatalogScreen)).type,
+      ContentType.movies,
+    );
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     session.dispose();

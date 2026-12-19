@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../application/category_locks.dart';
@@ -65,7 +66,9 @@ class _LockPasswordDialogState extends State<LockPasswordDialog> {
     labelStyle: const TextStyle(fontSize: 13),
     isDense: true,
     contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(context.skin.radius(8)),
+    ),
     suffixIconConstraints: const BoxConstraints(minWidth: 40, minHeight: 40),
     suffixIcon: IconButton(
       tooltip: visible ? 'Hide PIN' : 'Show PIN',

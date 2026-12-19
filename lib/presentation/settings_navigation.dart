@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'settings_controls.dart';
@@ -6,7 +7,7 @@ enum SettingsCategory {
   general('General', Icons.tune_rounded),
   playlists('Playlists', Icons.playlist_play_rounded),
   profiles('Profiles', Icons.people_outline_rounded),
-  appearance('Appearance', Icons.palette_outlined),
+  appearance('Themes & Appearance', Icons.palette_outlined),
   playback('Playback', Icons.play_circle_outline_rounded),
   subtitles('Audio & Subtitles', Icons.subtitles_outlined),
   live('Live TV & EPG', Icons.live_tv_outlined),
@@ -110,7 +111,9 @@ class _CategoryItemState extends State<_CategoryItem> {
   Widget build(BuildContext context) {
     final selected = widget.selected;
     final scale = settingsScale(context);
-    final tint = focused || selected ? Colors.white : settingsMuted;
+    final tint = focused || selected
+        ? context.skin.text
+        : context.skin.dim(0xffaebdd0);
     return Semantics(
       selected: selected,
       child: SettingsTarget(
@@ -123,14 +126,17 @@ class _CategoryItemState extends State<_CategoryItem> {
           margin: const EdgeInsets.symmetric(vertical: 1),
           constraints: BoxConstraints(minHeight: widget.height - 2),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(context.skin.radius(10)),
+            boxShadow: context.skin.shadow(focused),
             color: focused
-                ? const Color(0xff284967)
+                ? context.skin.active(const Color(0xff284967))
                 : selected
-                ? const Color(0xff172e46)
+                ? context.skin.active(const Color(0xff172e46))
                 : Colors.transparent,
             border: Border.all(
-              color: focused ? settingsAccent : Colors.transparent,
+              color: focused
+                  ? context.skin.tint(0xff79c3ff)
+                  : Colors.transparent,
               width: 2,
             ),
           ),
@@ -140,7 +146,9 @@ class _CategoryItemState extends State<_CategoryItem> {
                 width: 3,
                 height: widget.height * .48,
                 decoration: BoxDecoration(
-                  color: selected ? settingsAccent : Colors.transparent,
+                  color: selected
+                      ? context.skin.tint(0xff79c3ff)
+                      : Colors.transparent,
                   borderRadius: BorderRadius.circular(3),
                 ),
               ),
@@ -148,7 +156,7 @@ class _CategoryItemState extends State<_CategoryItem> {
               Icon(
                 widget.category.icon,
                 size: 21 * scale,
-                color: selected ? settingsAccent : tint,
+                color: selected ? context.skin.tint(0xff79c3ff) : tint,
               ),
               SizedBox(width: 11 * scale),
               Expanded(
@@ -164,7 +172,7 @@ class _CategoryItemState extends State<_CategoryItem> {
                 ),
               ),
               if (!widget.dual)
-                const Icon(Icons.chevron_right, color: settingsMuted),
+                Icon(Icons.chevron_right, color: context.skin.dim(0xffaebdd0)),
               const SizedBox(width: 8),
             ],
           ),

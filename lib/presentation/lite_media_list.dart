@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'history_removal.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -41,22 +42,24 @@ class LiteMediaTile extends StatelessWidget {
         EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       ),
       minimumSize: const WidgetStatePropertyAll(Size(double.infinity, 60)),
-      foregroundColor: const WidgetStatePropertyAll(Colors.white),
+      foregroundColor: WidgetStatePropertyAll(context.skin.text),
       backgroundColor: WidgetStateProperty.resolveWith(
         (s) => s.contains(WidgetState.focused)
-            ? const Color(0xff30445d)
-            : const Color(0xff1b2431),
+            ? context.skin.active(const Color(0xff30445d))
+            : context.skin.panel(0xff1b2431),
       ),
       side: WidgetStateProperty.resolveWith(
         (s) => BorderSide(
           color: s.contains(WidgetState.focused)
-              ? const Color(0xff64b5f6)
+              ? context.skin.accent
               : Colors.transparent,
           width: 2,
         ),
       ),
       shape: WidgetStatePropertyAll(
-        RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+        RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(context.skin.radius(9)),
+        ),
       ),
       animationDuration: Duration.zero,
     ),
@@ -80,9 +83,9 @@ class LiteMediaTile extends StatelessWidget {
                   subtitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
-                    color: Color(0xffaab8c9),
+                    color: context.skin.dim(0xffaab8c9),
                   ),
                 ),
               if (progress != null)

@@ -69,6 +69,9 @@ class VideoRecordings extends ChangeNotifier {
     ).create(recursive: true);
   }
 
+  Future<File?> libraryFile() async =>
+      File.fromUri((await directory()).uri.resolve('library.json'));
+
   Future<File> file(String id) async {
     if (!RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(id)) {
       throw const FormatException('Invalid recording ID');
@@ -145,11 +148,23 @@ class VideoRecordings extends ChangeNotifier {
     if (await media.exists()) await media.delete();
     active.remove(id);
   });
+  Future<void> _removePreview(File media) async {
+    for (final suffix in ['.jpg', '.preview.json']) {
+      try {
+        final file = File(media.path + suffix);
+        if (await file.exists()) await file.delete();
+      } on FileSystemException {
+        // A stale cache file must not prevent removing the recording.
+      }
+    }
+  }
+
   Future<void> delete(VideoRecording entry) => _queue(() async {
     await load();
     final media = await file(entry.id);
     if (await media.exists()) await media.delete();
     await _save(entries.where((row) => row.id != entry.id).toList());
+    await _removePreview(media);
   });
   Future<void> deleteAll() => _queue(() async {
     await load();
@@ -162,6 +177,7 @@ class VideoRecordings extends ChangeNotifier {
       if (await media.exists()) await media.delete();
       remaining.remove(row);
       await _save(List.of(remaining));
+      await _removePreview(media);
     }
   });
 }

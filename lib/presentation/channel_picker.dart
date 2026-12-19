@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import '../application/category_locks.dart';
 import 'live_channel_browser.dart';
 import 'package:flutter/material.dart';
@@ -53,6 +54,7 @@ class _ChannelPickerState extends State<ChannelPicker> {
   @override
   void initState() {
     super.initState();
+    if (widget.liveBrowser) return;
     categoryRequest = fetchCategories();
     channels = showingCategories
         ? Future.value(<ContentItem>[])
@@ -195,11 +197,14 @@ class _ChannelPickerState extends State<ChannelPicker> {
       width: widget.embedded ? double.infinity : 280,
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: .65),
-        borderRadius: BorderRadius.circular(16),
+        color: context.skin.base(
+          Colors.black.withValues(alpha: .65),
+          context.skin.controls,
+        ),
+        borderRadius: BorderRadius.circular(context.skin.radius(16)),
       ),
       child: Theme(
-        data: compactPlayerPanelTheme(),
+        data: compactPlayerPanelTheme(context),
         child: Column(
           children: [
             if (widget.onClose != null)
@@ -309,7 +314,8 @@ class _ChannelPickerState extends State<ChannelPicker> {
                                         () => FocusNode(),
                                       ),
                                       selected: channel.id == selectedId,
-                                      selectedTileColor: Colors.white
+                                      selectedTileColor: context.skin
+                                          .ink(Colors.white)
                                           .withValues(alpha: .18),
                                       leading: SizedBox(
                                         width: 30,

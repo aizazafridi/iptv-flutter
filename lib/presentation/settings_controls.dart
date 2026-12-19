@@ -1,21 +1,27 @@
+import 'stremora_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-const settingsAccent = Color(0xff79c3ff);
-const settingsMuted = Color(0xffaebdd0);
-const settingsSurface = Color(0xff151e2a);
 Duration settingsMotion(BuildContext context) =>
     MediaQuery.disableAnimationsOf(context)
     ? Duration.zero
-    : const Duration(milliseconds: 150);
+    : context.skin.motion(150);
 double settingsScale(BuildContext context) =>
     (MediaQuery.sizeOf(context).width / 1440).clamp(.86, 1.24);
 
 ThemeData settingsTheme(ThemeData base) {
+  final tokens = base.extension<StremoraTheme>();
+  if (tokens != null &&
+      (!tokens.prefs.originalColors ||
+          tokens.prefs['cornerStyle'] != 'default' ||
+          tokens.prefs['focusStyle'] != 'default' ||
+          tokens.prefs.off)) {
+    return base;
+  }
   final scheme = ColorScheme.fromSeed(
     seedColor: const Color(0xff64b5f6),
     brightness: Brightness.dark,
-  ).copyWith(primary: settingsAccent, surface: settingsSurface);
+  ).copyWith(primary: Color(0xff79c3ff), surface: Color(0xff151e2a));
   final buttons = ButtonStyle(
     side: WidgetStateProperty.resolveWith(
       (states) => states.contains(WidgetState.focused)
@@ -27,6 +33,7 @@ ThemeData settingsTheme(ThemeData base) {
     ),
   );
   return ThemeData.dark(useMaterial3: true).copyWith(
+    extensions: base.extensions.values,
     platform: base.platform,
     colorScheme: scheme,
     scaffoldBackgroundColor: const Color(0xff0b1018),
@@ -37,7 +44,7 @@ ThemeData settingsTheme(ThemeData base) {
     ),
     textButtonTheme: TextButtonThemeData(style: buttons),
     filledButtonTheme: FilledButtonThemeData(style: buttons),
-    focusColor: settingsAccent.withValues(alpha: .24),
+    focusColor: Color(0xff79c3ff).withValues(alpha: .24),
   );
 }
 
@@ -56,7 +63,7 @@ class SettingsGroup extends StatelessWidget {
           child: Text(
             title.toUpperCase(),
             style: TextStyle(
-              color: settingsAccent,
+              color: context.skin.tint(0xff79c3ff),
               fontWeight: FontWeight.w700,
               letterSpacing: 1.5,
               fontSize: 13 * settingsScale(context),
@@ -65,19 +72,19 @@ class SettingsGroup extends StatelessWidget {
         ),
         DecoratedBox(
           decoration: BoxDecoration(
-            color: settingsSurface,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: Colors.white.withValues(alpha: .06)),
+            color: context.skin.panel(0xff151e2a),
+            borderRadius: BorderRadius.circular(context.skin.radius(14)),
+            border: Border.all(color: context.skin.text.withValues(alpha: .06)),
           ),
           child: Column(
             children: [
               for (var i = 0; i < children.length; i++) ...[
                 if (i > 0)
-                  const Divider(
+                  Divider(
                     height: 1,
                     indent: 16,
                     endIndent: 16,
-                    color: Colors.white10,
+                    color: context.skin.ink(Colors.white10),
                   ),
                 children[i],
               ],
@@ -91,7 +98,8 @@ class SettingsGroup extends StatelessWidget {
 
 /// Only interactive rows join the remote's vertical focus order.
 class SettingsRowNode extends FocusNode {
-  SettingsRowNode(String label) : super(debugLabel: label);
+  String rowId;
+  SettingsRowNode(this.rowId) : super(debugLabel: rowId);
 }
 
 class SettingsRow extends StatefulWidget {
@@ -126,7 +134,8 @@ class _SettingsRowState extends State<SettingsRow> {
   @override
   void didUpdateWidget(SettingsRow oldWidget) {
     super.didUpdateWidget(oldWidget);
-    node.debugLabel = widget.id ?? widget.title;
+    node.rowId = widget.id ?? widget.title;
+    node.debugLabel = node.rowId;
   }
 
   @override
@@ -139,100 +148,113 @@ class _SettingsRowState extends State<SettingsRow> {
   Widget build(BuildContext context) {
     final active = widget.onTap != null;
     final scale = settingsScale(context);
-    final color = widget.destructive ? const Color(0xffff999f) : Colors.white;
-    final body = AnimatedContainer(
+    final color = widget.destructive
+        ? context.skin.base(const Color(0xffff999f), context.skin.error)
+        : context.skin.text;
+    final body = AnimatedScale(
+      scale: focused ? context.skin.zoom(1) : 1,
       duration: settingsMotion(context),
-      constraints: BoxConstraints(minHeight: 60 * scale),
-      padding: EdgeInsets.symmetric(
-        horizontal: 15 * scale,
-        vertical: 11 * scale,
-      ),
-      decoration: BoxDecoration(
-        color: focused ? const Color(0xff263e57) : Colors.transparent,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          width: 2,
-          color: focused ? settingsAccent : Colors.transparent,
+      child: AnimatedContainer(
+        duration: settingsMotion(context),
+        constraints: BoxConstraints(minHeight: 60 * scale),
+        padding: EdgeInsets.symmetric(
+          horizontal: 15 * scale,
+          vertical: 11 * scale,
         ),
-      ),
-      child: Row(
-        children: [
-          if (widget.leading != null || widget.icon != null) ...[
-            widget.leading ??
-                Icon(
-                  widget.icon,
-                  size: 22 * scale,
-                  color: widget.destructive
-                      ? color
-                      : focused
-                      ? Colors.white
-                      : settingsMuted,
-                ),
-            SizedBox(width: 13 * scale),
-          ],
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  widget.title,
-                  style: TextStyle(
-                    fontSize: 17 * scale,
-                    fontWeight: FontWeight.w600,
-                    color: color,
+        decoration: BoxDecoration(
+          boxShadow: context.skin.shadow(focused),
+          color: focused
+              ? context.skin.active(const Color(0xff263e57))
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(context.skin.radius(12)),
+          border: Border.all(
+            width: context.skin.borderWidth,
+            color: focused ? context.skin.tint(0xff79c3ff) : Colors.transparent,
+          ),
+        ),
+        child: Row(
+          children: [
+            if (widget.leading != null || widget.icon != null) ...[
+              widget.leading ??
+                  Icon(
+                    widget.icon,
+                    size: 22 * scale,
+                    color: widget.destructive
+                        ? color
+                        : focused
+                        ? context.skin.text
+                        : context.skin.dim(0xffaebdd0),
                   ),
-                ),
-                if (widget.detail != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                      widget.detail!,
-                      style: TextStyle(
-                        fontSize: 14 * scale,
-                        height: 1.3,
-                        color: settingsMuted,
-                      ),
+              SizedBox(width: 13 * scale),
+            ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    widget.title,
+                    style: TextStyle(
+                      fontSize: 17 * scale,
+                      fontWeight: FontWeight.w600,
+                      color: color,
                     ),
                   ),
-              ],
+                  if (widget.detail != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        widget.detail!,
+                        style: TextStyle(
+                          fontSize: 14 * scale,
+                          height: 1.3,
+                          color: context.skin.dim(0xffaebdd0),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
-          ),
-          if (widget.value != null) ...[
-            const SizedBox(width: 12),
-            Expanded(
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: Text(
-                  widget.value!,
-                  textAlign: TextAlign.end,
-                  style: TextStyle(
-                    fontSize: 16 * scale,
-                    color: focused ? Colors.white : settingsMuted,
+            if (widget.value != null) ...[
+              const SizedBox(width: 12),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    widget.value!,
+                    textAlign: TextAlign.end,
+                    style: TextStyle(
+                      fontSize: 16 * scale,
+                      color: focused
+                          ? context.skin.text
+                          : context.skin.dim(0xffaebdd0),
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
-          if (widget.toggle != null)
-            ExcludeFocus(
-              child: IgnorePointer(
-                child: Switch(
-                  value: widget.toggle!,
-                  onChanged: active ? (_) => widget.onTap!() : null,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ],
+            if (widget.toggle != null)
+              ExcludeFocus(
+                child: IgnorePointer(
+                  child: Switch(
+                    value: widget.toggle!,
+                    onChanged: active ? (_) => widget.onTap!() : null,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                ),
+              )
+            else if (active && widget.chevron)
+              Padding(
+                padding: const EdgeInsets.only(left: 8),
+                child: Icon(
+                  Icons.chevron_right_rounded,
+                  color: focused
+                      ? context.skin.text
+                      : context.skin.dim(0xffaebdd0),
+                  size: 22 * scale,
                 ),
               ),
-            )
-          else if (active && widget.chevron)
-            Padding(
-              padding: const EdgeInsets.only(left: 8),
-              child: Icon(
-                Icons.chevron_right_rounded,
-                color: focused ? Colors.white : settingsMuted,
-                size: 22 * scale,
-              ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
     if (!active) return body;
@@ -339,7 +361,7 @@ Future<T?> settingsChoice<T>(
               padding: const EdgeInsets.only(bottom: 12),
               child: Text(
                 description,
-                style: const TextStyle(color: settingsMuted),
+                style: TextStyle(color: context.skin.dim(0xffaebdd0)),
               ),
             ),
           for (final entry in options.entries)

@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import 'package:flutter/rendering.dart'
+    show ScrollCacheExtent, RenderAbstractViewport;
 
 /// Fixed-size, lazy horizontal row with explicit logical remote traversal.
 class MediaHorizontalRail extends StatefulWidget {
   final int count, initialIndex;
   final double width, height;
+  final bool fitFocusedRow;
   final Object? contentKey;
   final GlobalKey? verticalRevealKey;
   final VoidCallback up, down;
@@ -21,6 +23,7 @@ class MediaHorizontalRail extends StatefulWidget {
     required this.down,
     required this.itemBuilder,
     this.initialIndex = 0,
+    this.fitFocusedRow = false,
     this.contentKey,
     this.verticalRevealKey,
     this.onLeftBoundary,
@@ -74,6 +77,26 @@ class MediaHorizontalRailState extends State<MediaHorizontalRail> {
           // also shifts the horizontal row to a fractional tile offset.
           final vertical = Scrollable.maybeOf(context, axis: Axis.vertical);
           if (vertical != null) {
+            if (widget.fitFocusedRow) {
+              final view = RenderAbstractViewport.of(target);
+              final position = vertical.position;
+              final top = view.getOffsetToReveal(target, 0).offset;
+              final bottom = view.getOffsetToReveal(target, 1).offset;
+              if (position.pixels >= bottom - .5 &&
+                  position.pixels <= top + .5) {
+                return;
+              }
+              unawaited(
+                position.ensureVisible(
+                  target,
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 200),
+                  curve: Curves.easeOutCubic,
+                ),
+              );
+              return;
+            }
             unawaited(
               vertical.position.ensureVisible(
                 target,
@@ -90,9 +113,12 @@ class MediaHorizontalRailState extends State<MediaHorizontalRail> {
   });
   Future<void> alignHorizontal(int index) async {
     if (!controller.hasClients || widget.count == 0) return;
-    final slots = (controller.position.viewportDimension / widget.width)
-        .floor()
-        .clamp(1, widget.count);
+    final slots =
+        ((controller.position.viewportDimension +
+                    (widget.fitFocusedRow ? .001 : 0)) /
+                widget.width)
+            .floor()
+            .clamp(1, widget.count);
     var first = ((scrollingTo ?? controller.offset) / widget.width).round();
     if (index < first) first = index;
     if (index >= first + slots) first = index - slots + 1;
@@ -105,11 +131,15 @@ class MediaHorizontalRailState extends State<MediaHorizontalRail> {
       scrollingTo = offset;
       final scrollTicket = ++scrollGeneration;
       try {
+        if (widget.fitFocusedRow && MediaQuery.disableAnimationsOf(context)) {
+          controller.jumpTo(offset);
+          return;
+        }
         await controller.animateTo(
           offset,
           duration: MediaQuery.disableAnimationsOf(context)
               ? Duration.zero
-              : const Duration(milliseconds: 280),
+              : Duration(milliseconds: widget.fitFocusedRow ? 190 : 280),
           curve: Curves.easeOutCubic,
         );
       } finally {
@@ -187,9 +217,15 @@ class MediaHorizontalRailState extends State<MediaHorizontalRail> {
       height: widget.height,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final slots = (constraints.maxWidth / widget.width).floor();
+          final slots =
+              ((constraints.maxWidth + (widget.fitFocusedRow ? .001 : 0)) /
+                      widget.width)
+                  .floor();
           final trailing = slots > 0
-              ? constraints.maxWidth - slots * widget.width
+              ? (constraints.maxWidth - slots * widget.width).clamp(
+                  0.0,
+                  constraints.maxWidth,
+                )
               : 0.0;
           return ListView.builder(
             padding: EdgeInsets.only(right: trailing),

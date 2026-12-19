@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -89,12 +90,12 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: const Color(0xff0d111b),
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: context.skin.page(0xff0d111b),
     child: SafeArea(
       child: Stack(
         children: [
-          const Positioned(
+          Positioned(
             top: 24,
             left: 32,
             child: Text(
@@ -104,7 +105,7 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                 fontSize: 22,
                 letterSpacing: 4,
                 fontWeight: FontWeight.w600,
-                color: Color(0xff64b5f6),
+                color: context.skin.accent,
               ),
             ),
           ),
@@ -123,19 +124,19 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                   ),
                   child: AnimatedOpacity(
                     opacity: selecting ? .15 : 1,
-                    duration: const Duration(milliseconds: 300),
+                    duration: context.skin.motion(300),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
                           managing ? 'Manage profiles' : 'Choose your profile',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontFamily: 'Roboto',
                             fontSize: 30,
                             letterSpacing: .3,
                             height: 1.2,
                             fontWeight: FontWeight.w400,
-                            color: Color(0xfff1f4fa),
+                            color: context.skin.dim(0xfff1f4fa),
                           ),
                         ),
                         const SizedBox(height: 10),
@@ -143,12 +144,12 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                           managing
                               ? 'PERSONALIZE YOUR EXPERIENCE'
                               : 'SELECT A PROFILE TO CONTINUE',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontFamily: 'Roboto',
                             fontSize: 10,
                             letterSpacing: 2.2,
                             fontWeight: FontWeight.w500,
-                            color: Color(0xff8fa8c4),
+                            color: context.skin.dim(0xff8fa8c4),
                           ),
                         ),
                         const SizedBox(height: 28),
@@ -260,7 +261,9 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                             child: Text(
                               widget.error!,
                               textAlign: TextAlign.center,
-                              style: const TextStyle(color: Colors.white70),
+                              style: TextStyle(
+                                color: context.skin.secondaryText,
+                              ),
                             ),
                           ),
                       ],
@@ -308,7 +311,7 @@ class _ProfileChoice extends StatelessWidget {
             : focus.hasFocus
             ? 1.03
             : 1,
-        duration: const Duration(milliseconds: 170),
+        duration: context.skin.motion(170),
         child: Semantics(
           button: true,
           label: name,
@@ -318,16 +321,16 @@ class _ProfileChoice extends StatelessWidget {
             child: AnimatedContainer(
               key: ValueKey('profile-card-$id'),
               width: size + 24,
-              duration: const Duration(milliseconds: 170),
+              duration: context.skin.motion(170),
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
                 color: focus.hasFocus
-                    ? const Color(0xff26374d)
+                    ? context.skin.active(const Color(0xff26374d))
                     : Colors.transparent,
-                borderRadius: BorderRadius.circular(18),
+                borderRadius: BorderRadius.circular(context.skin.radius(18)),
                 border: Border.all(
                   color: focus.hasFocus
-                      ? const Color(0xff64b5f6)
+                      ? context.skin.accent
                       : Colors.transparent,
                   width: 2,
                 ),
@@ -344,26 +347,28 @@ class _ProfileChoice extends StatelessWidget {
                           width: size,
                           height: size,
                           decoration: BoxDecoration(
-                            color: const Color(0xff202b3b),
-                            borderRadius: BorderRadius.circular(16),
+                            color: context.skin.panel(0xff202b3b),
+                            borderRadius: BorderRadius.circular(
+                              context.skin.radius(16),
+                            ),
                           ),
-                          child: const Icon(
+                          child: Icon(
                             Icons.add,
                             size: 36,
-                            color: Colors.white70,
+                            color: context.skin.secondaryText,
                           ),
                         ),
                       if (editing && avatar != null)
-                        const Positioned(
+                        Positioned(
                           right: 6,
                           bottom: 6,
                           child: CircleAvatar(
                             radius: 12,
-                            backgroundColor: Color(0xff15243b),
+                            backgroundColor: context.skin.panel(0xff15243b),
                             child: Icon(
                               Icons.edit_outlined,
                               size: 15,
-                              color: Colors.white,
+                              color: context.skin.text,
                             ),
                           ),
                         ),
@@ -380,7 +385,9 @@ class _ProfileChoice extends StatelessWidget {
                       fontSize: 16,
                       fontWeight: FontWeight.w500,
                       letterSpacing: .2,
-                      color: focus.hasFocus ? Colors.white : Colors.white60,
+                      color: focus.hasFocus
+                          ? context.skin.text
+                          : context.skin.ink(Colors.white60),
                     ),
                   ),
                 ],

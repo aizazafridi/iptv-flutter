@@ -350,6 +350,13 @@ class TmdbCastService {
     return result;
   }
 
+  // Dashboard cards share a small connection pool instead of opening a
+  // fresh TLS session for every title, logo and backdrop.
+  late final _http = HttpClient()
+    ..connectionTimeout = const Duration(seconds: 8)
+    ..idleTimeout = const Duration(seconds: 10)
+    ..maxConnectionsPerHost = 2;
+
   Future<Map<String, dynamic>> requestData(
     String path, [
     Map<String, String> query = const {},
@@ -365,31 +372,35 @@ class TmdbCastService {
       queryParameters: query,
     );
     if (fetch != null) return fetch!(uri).timeout(const Duration(seconds: 8));
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
-    try {
-      final request = await client
-          .getUrl(uri)
-          .timeout(const Duration(seconds: 8));
-      request.followRedirects = false;
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
-      final response = await request.close().timeout(
-        const Duration(seconds: 8),
-      );
-      if (response.statusCode != 200) {
-        throw TmdbApiException(response.statusCode);
-      }
-      final bytes = <int>[];
-      await for (final chunk in response.timeout(const Duration(seconds: 8))) {
-        bytes.addAll(chunk);
-        if (bytes.length > 2 * 1024 * 1024) {
-          throw const FormatException('Metadata too large');
-        }
-      }
-      return jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
-    } finally {
-      client.close(force: true);
+    final request = await _http.getUrl(uri).timeout(const Duration(seconds: 8));
+    request.followRedirects = false;
+    request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+    request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+    final response = await request.close().timeout(
+      const Duration(seconds: 8),
+      onTimeout: () {
+        request.abort();
+        throw const FormatException('Metadata request timed out');
+      },
+    );
+    if (response.statusCode != 200) {
+      await response.listen(null).cancel();
+      throw TmdbApiException(response.statusCode);
     }
+    var length = 0;
+    final data = await response
+        .timeout(const Duration(seconds: 8))
+        .map<List<int>>((chunk) {
+          length += chunk.length;
+          if (length > 2 * 1024 * 1024) {
+            throw const FormatException('Metadata too large');
+          }
+          return chunk;
+        })
+        .transform(utf8.decoder)
+        .transform(json.decoder)
+        .single;
+    return data as Map<String, dynamic>;
   }
 }
 

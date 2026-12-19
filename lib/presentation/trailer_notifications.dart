@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../application/trailer_reminders.dart';
@@ -28,19 +29,22 @@ class _TrailerNotificationsState extends State<TrailerNotifications>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     reminders.addListener(changed);
-    unawaited(check());
+    // The catalogue loader checks availability as soon as the movie feed
+    // arrives. Do not repeat that full scan when mounting the dashboard.
+    unawaited(check(checkAvailability: false));
   }
 
   void changed() {
     if (mounted) setState(() {});
   }
 
-  Future<void> check() async {
+  Future<void> check({bool checkAvailability = true}) async {
     try {
       final locks = CategoryLocks.forProvider(widget.provider);
       await locks.load();
       if (!mounted || locks.kidsProfile) return;
       await reminders.checkDates();
+      if (!checkAvailability || !mounted) return;
       final cached = RecentCatalogCache.peekAll(
         widget.provider,
         ContentType.movies,
@@ -81,16 +85,18 @@ class _TrailerNotificationsState extends State<TrailerNotifications>
                       Padding(
                         padding: const EdgeInsets.only(bottom: 12),
                         child: Material(
-                          color: const Color(0xff202b3c),
-                          borderRadius: BorderRadius.circular(14),
+                          color: context.skin.panel(0xff202b3c),
+                          borderRadius: BorderRadius.circular(
+                            context.skin.radius(14),
+                          ),
                           child: Padding(
                             padding: const EdgeInsets.all(16),
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Icon(
+                                Icon(
                                   Icons.notifications_active_outlined,
-                                  color: Color(0xff9acaff),
+                                  color: context.skin.tint(0xff9acaff),
                                   size: 30,
                                 ),
                                 const SizedBox(width: 16),
@@ -111,8 +117,10 @@ class _TrailerNotificationsState extends State<TrailerNotifications>
                                       const SizedBox(height: 8),
                                       Text(
                                         notice.message,
-                                        style: const TextStyle(
-                                          color: Colors.white70,
+                                        style: TextStyle(
+                                          color: context.skin.ink(
+                                            Colors.white70,
+                                          ),
                                         ),
                                       ),
                                       TextButton(
@@ -130,10 +138,12 @@ class _TrailerNotificationsState extends State<TrailerNotifications>
                                                     ),
                                               ),
                                             ),
-                                        child: const Text(
+                                        child: Text(
                                           'View Movie Details',
                                           style: TextStyle(
-                                            color: Color(0xff9acaff),
+                                            color: context.skin.tint(
+                                              0xff9acaff,
+                                            ),
                                           ),
                                         ),
                                       ),

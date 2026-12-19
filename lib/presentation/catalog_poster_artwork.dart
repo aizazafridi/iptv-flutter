@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'artwork_retry.dart';
 import 'artwork_visibility.dart';
 import '../data/artwork_repository.dart';
@@ -122,9 +123,13 @@ class _CatalogPosterArtworkState extends State<CatalogPosterArtwork> {
     }
   }
 
-  Widget placeholder() => const ColoredBox(
-    color: Color(0xff202833),
-    child: Center(child: Icon(Icons.movie_outlined, color: Colors.white38)),
+  Widget placeholder() => Builder(
+    builder: (context) => ColoredBox(
+      color: context.skin.panel(0xff202833),
+      child: Center(
+        child: Icon(Icons.movie_outlined, color: context.skin.disabledText),
+      ),
+    ),
   );
   Widget tmdb() => !eligible
       ? placeholder()
@@ -178,9 +183,11 @@ class CachedPosterPreviewArtwork extends StatelessWidget {
     required this.item,
     required this.provider,
   });
-  Widget placeholder() => const ColoredBox(
-    color: Color(0xff202833),
-    child: Center(child: Icon(Icons.movie_outlined, color: Colors.white38)),
+  Widget placeholder(BuildContext context) => ColoredBox(
+    color: context.skin.panel(0xff202833),
+    child: Center(
+      child: Icon(Icons.movie_outlined, color: context.skin.disabledText),
+    ),
   );
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -190,7 +197,7 @@ class CachedPosterPreviewArtwork extends StatelessWidget {
       if (uri == null ||
           !['http', 'https'].contains(uri.scheme) ||
           uri.host.isEmpty) {
-        return placeholder();
+        return placeholder(context);
       }
       return SharedArtworkImage(
         kind: ArtworkKind.poster,
@@ -198,8 +205,8 @@ class CachedPosterPreviewArtwork extends StatelessWidget {
         fit: BoxFit.cover,
         width: double.infinity,
         height: double.infinity,
-        placeholder: (_, _) => placeholder(),
-        errorWidget: (_, _, _) => placeholder(),
+        placeholder: (_, _) => placeholder(context),
+        errorWidget: (_, _, _) => placeholder(context),
       );
     },
   );

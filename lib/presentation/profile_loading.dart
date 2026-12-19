@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'package:flutter/material.dart';
 import '../domain/models.dart';
 
@@ -34,28 +35,28 @@ class ProfileLoadingState extends State<ProfileLoading> {
           width: 20,
           height: 20,
           child: complete
-              ? const Icon(
+              ? Icon(
                   Icons.check_circle,
                   size: 20,
-                  color: Color(0xFF548FFF),
+                  color: context.skin.tint(0xff548fff),
                 )
               : active
-              ? const CircularProgressIndicator(
+              ? CircularProgressIndicator(
                   strokeWidth: 2,
-                  color: Color(0xFF8CBDFF),
+                  color: context.skin.tint(0xff8cbdff),
                 )
-              : const Icon(
+              : Icon(
                   Icons.circle_outlined,
                   size: 20,
-                  color: Color(0xFF69788F),
+                  color: context.skin.dim(0xff69788f),
                 ),
         ),
         const SizedBox(width: 20),
         Expanded(
           child: Text(
             label,
-            style: const TextStyle(
-              color: Color(0xFFE3E9F3),
+            style: TextStyle(
+              color: context.skin.dim(0xffe3e9f3),
               fontSize: 14,
               fontWeight: FontWeight.w500,
             ),
@@ -67,12 +68,19 @@ class ProfileLoadingState extends State<ProfileLoading> {
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
-    decoration: const BoxDecoration(
-      gradient: RadialGradient(
-        center: Alignment(0.3, 0.1),
-        radius: 1.15,
-        colors: [Color(0xFF102442), Color(0xFF050C1B), Color(0xFF020611)],
-      ),
+    decoration: BoxDecoration(
+      color: context.skin.background,
+      gradient: context.skin.prefs['backgroundStyle'] == 'solid'
+          ? null
+          : RadialGradient(
+              center: Alignment(0.3, 0.1),
+              radius: 1.15,
+              colors: [
+                context.skin.panel(0xff102442),
+                context.skin.canvas(0xff050c1b),
+                context.skin.canvas(0xff020611),
+              ],
+            ),
     ),
     child: Center(
       child: SingleChildScrollView(
@@ -93,33 +101,35 @@ class ProfileLoadingState extends State<ProfileLoading> {
                       shape: BoxShape.circle,
                       boxShadow: [
                         BoxShadow(
-                          color: const Color(
-                            0xFF2687FF,
-                          ).withValues(alpha: 0.12),
+                          color: context.skin
+                              .active(const Color(0xff2687ff))
+                              .withValues(alpha: 0.12),
                           blurRadius: 24,
                           spreadRadius: 3,
                         ),
                       ],
                     ),
                   ),
-                  const Positioned.fill(
+                  Positioned.fill(
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: Color(0xFF67B6FF),
-                      backgroundColor: Color(0xFF10233E),
+                      color: context.skin.tint(0xff67b6ff),
+                      backgroundColor: context.skin.panel(0xff10233e),
                       semanticsLabel: 'Preparing your profile',
                     ),
                   ),
-                  const Text.rich(
+                  Text.rich(
                     TextSpan(
                       children: [
                         TextSpan(
                           text: 'St',
-                          style: TextStyle(color: Color(0xFF579DFF)),
+                          style: TextStyle(
+                            color: context.skin.tint(0xff579dff),
+                          ),
                         ),
                         TextSpan(
                           text: 'reamora',
-                          style: TextStyle(color: Color(0xFFE7F0FF)),
+                          style: TextStyle(color: context.skin.dim(0xffe7f0ff)),
                         ),
                       ],
                     ),
@@ -129,11 +139,11 @@ class ProfileLoadingState extends State<ProfileLoading> {
               ),
             ),
             const SizedBox(height: 26),
-            const Text(
+            Text(
               'Getting your experience ready...',
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: Colors.white,
+                color: context.skin.text,
                 fontSize: 17,
                 fontWeight: FontWeight.w600,
               ),

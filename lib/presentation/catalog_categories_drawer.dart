@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../domain/models.dart';
@@ -216,7 +217,7 @@ class _CategoriesDrawerState extends State<_CategoriesDrawer> {
           width: width < 1000 ? width * .48 : width * .34,
           height: double.infinity,
           child: Material(
-            color: const Color(0xff1b212b),
+            color: context.skin.panel(0xff1b212b),
             borderRadius: const BorderRadius.horizontal(
               left: Radius.circular(12),
             ),
@@ -289,19 +290,25 @@ class _CategoriesDrawerState extends State<_CategoriesDrawer> {
                                 focusNode: node,
                                 onPressed: () => selectRow(row),
                                 style: TextButton.styleFrom(
-                                  foregroundColor: Colors.white,
+                                  foregroundColor: context.skin.ink(
+                                    Colors.white,
+                                  ),
                                   alignment: Alignment.centerLeft,
                                   backgroundColor: selected || node.hasFocus
-                                      ? const Color(0xff30465d)
-                                      : const Color(0xff252e3a),
+                                      ? context.skin.active(
+                                          const Color(0xff30465d),
+                                        )
+                                      : context.skin.raised(0xff252e3a),
                                   animationDuration: const Duration(
                                     milliseconds: 160,
                                   ),
                                   shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(10),
+                                    borderRadius: BorderRadius.circular(
+                                      context.skin.radius(10),
+                                    ),
                                     side: BorderSide(
                                       color: node.hasFocus || selected
-                                          ? const Color(0xff64b5f6)
+                                          ? context.skin.accent
                                           : Colors.transparent,
                                     ),
                                   ),

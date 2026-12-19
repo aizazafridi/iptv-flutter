@@ -1,3 +1,6 @@
+import 'catalog_background.dart';
+import 'stremora_theme.dart';
+import 'catalog_layout.dart';
 import 'poster_focus_preview.dart';
 import 'artwork_retry.dart';
 import '../data/locked_provider.dart';
@@ -29,11 +32,9 @@ import 'search_screen.dart';
 import 'smooth_page_route.dart';
 import 'title_access.dart';
 
-const _blue = Color(0xff64b5f6);
-const _background = Color(0xff0b1018);
-
 /// Embedded in the existing dashboard so its navigation rail stays available.
 class SeriesCatalogScreen extends StatefulWidget {
+  final bool active;
   final ContentType type;
   final IptvProvider provider;
   final VoidCallback onNavigation, onSettings;
@@ -42,6 +43,7 @@ class SeriesCatalogScreen extends StatefulWidget {
     super.key,
     required this.provider,
     this.type = ContentType.series,
+    this.active = true,
     required this.onNavigation,
     required this.onSettings,
     this.headerActions = const [],
@@ -83,8 +85,67 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
   final _rowKeys = <String, GlobalKey<_CatalogSectionState>>{};
   final emptyRows = <String>{};
   List<Category> categories = [];
+  VoidCallback? endCategoryVisit;
+
+  @override
+  void didUpdateWidget(SeriesCatalogScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // The dashboard keeps inactive tabs mounted in an IndexedStack.
+    if (oldWidget.active &&
+        !widget.active &&
+        filter != null &&
+        locks.configured(Category(filter!, '', widget.type))) {
+      leaveCategory();
+      grid = false;
+      filter = null;
+      gridItems = null;
+      selectedTitle = null;
+      query = '';
+      gridQueryController.clear();
+    }
+  }
+
+  void leaveCategory() {
+    endCategoryVisit?.call();
+    endCategoryVisit = null;
+    if (filter != null) categoryData.remove('grid:$filter');
+  }
+
+  // Only explicit category visits may show protected entries. Featured
+  // previews and shared rails always use the restricted catalogue.
+  Future<List<ContentItem>> gridCategory(String id) {
+    final category = categories.firstWhere((c) => c.id == id);
+    if (locks.configured(category) && !locks.visitingCategory(category)) {
+      return Future.value([]);
+    }
+    if (!locks.configured(category) && !locks.hasProtectedTitles(widget.type)) {
+      return loadCategory(category);
+    }
+    return categoryData.putIfAbsent('grid:$id', () async {
+      try {
+        final rows = await widget.provider.getItems(category);
+        final seen = <String>{};
+        return rows
+            .where(
+              (item) =>
+                  item.type == widget.type &&
+                  locks.allowsItem(item) &&
+                  !locks.titleHidden(item) &&
+                  (item.categoryId == null || item.categoryId == id) &&
+                  seen.add(item.id),
+            )
+            .toList();
+      } catch (_) {
+        categoryData.remove('grid:$id');
+        rethrow;
+      }
+    });
+  }
+
   List<ContentItem> seed = [];
+  List<ContentItem> topRated = [];
   List<WatchEntry> watching = [];
+  final ambient = AmbientArtwork();
   ContentItem? featured;
   Timer? featuredTimer;
   Timer? featuredFocusTimer;
@@ -112,9 +173,8 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
   String query = '', sort = 'date';
   Future<List<ContentItem>>? gridItems;
   int generation = 0;
-  double rowExtent = 320, heroExtent = 300, posterWidth = 130;
-  double _extentFor(_Section section) =>
-      section.landscape ? posterWidth * 1.7 * 9 / 16 + 135 : rowExtent;
+  late CatalogLayout layout;
+
   GlobalKey<_CatalogSectionState> _rowKey(String id) =>
       _rowKeys.putIfAbsent(id, () => GlobalKey<_CatalogSectionState>());
   @override
@@ -152,7 +212,9 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
 
   @override
   void dispose() {
+    leaveCategory();
     featuredFocusTimer?.cancel();
+    ambient.dispose();
     posterPreview.dispose();
     liteSearchDelay?.cancel();
     BrowsingModeSettings.instance.removeListener(modeChanged);
@@ -222,22 +284,17 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
     });
     try {
       await locks.load();
-      final available = (await widget.provider.getCategories(widget.type))
-          .where(
-            (c) =>
-                !locks.hidden(c) &&
-                !locks.configured(c) &&
-                locks.allowsCategory(c),
-          )
-          .toList();
+      final available = (await widget.provider.getCategories(
+        widget.type,
+      )).where((c) => !locks.hidden(c) && locks.allowsCategory(c)).toList();
       final revision = historyRevision;
       final saved = await loadWatching();
       final listed = await allowed(await myList.items(widget.type));
-      final recent = RecentCatalogCache.peek(widget.provider, widget.type);
+      final recent = RecentCatalogCache.ready(widget.provider, widget.type);
       var initial = <ContentItem>[];
       if (recent != null) {
         try {
-          initial = await allowed(await recent);
+          initial = await allowed(recent, saved: false);
         } catch (_) {
           /* Fall back to category data. */
         }
@@ -247,6 +304,7 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
       }
       if (initial.isEmpty && !BrowsingModeSettings.instance.lite) {
         for (final category in available) {
+          if (locks.configured(category)) continue;
           initial = await loadCategory(category);
           if (initial.isNotEmpty) break;
         }
@@ -262,6 +320,11 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
               .toList()
             ..sort((a, b) => b.rating!.compareTo(a.rating!));
       final recentItems = recentlyAdded(initial);
+      final recentIds = recentItems.take(8).map((item) => item.id).toSet();
+      final alternatives = rated
+          .where((item) => !recentIds.contains(item.id))
+          .take(20)
+          .toList();
       if (!mounted || version != generation) return;
       setState(() {
         categories = available;
@@ -273,6 +336,9 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
         if (revision == historyRevision) watching = saved;
         savedTitles = listed;
         seed = initial;
+        topRated = alternatives.isNotEmpty
+            ? alternatives
+            : rated.take(20).toList();
         featured =
             watching.firstOrNull?.item ??
             rated.firstOrNull ??
@@ -359,6 +425,8 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
   }
 
   void restrictionsChanged() {
+    leaveCategory();
+    filter = null;
     grid = false;
     gridItems = null;
     categoryData.clear();
@@ -374,9 +442,7 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
     restoreLiteSelection = BrowsingModeSettings.instance.lite;
     if (!BrowsingModeSettings.instance.lite && selectedTitle != null) {
       grid = true;
-      gridItems = filter == null
-          ? allItems()
-          : loadCategory(categories.firstWhere((c) => c.id == filter));
+      gridItems = filter == null ? allItems() : gridCategory(filter!);
       restoredGridTitle = selectedTitle;
       restoreGridSelection = true;
     }
@@ -432,6 +498,7 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
       return false;
     }
     setState(() {
+      leaveCategory();
       grid = false;
       filter = null;
       query = '';
@@ -464,9 +531,19 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
   }) async {
     posterPreview.dismiss(restoreFocus: false);
     selectedTitle = item.id;
-    if (!await requestTitleAccess(context, widget.provider, item) || !mounted) {
-      return;
-    }
+    await withTitleAccess(
+      context,
+      widget.provider,
+      item,
+      () => openAuthorized(item, resume, watch),
+    );
+  }
+
+  Future<void> openAuthorized(
+    ContentItem item,
+    WatchEntry? resume,
+    bool watch,
+  ) async {
     await Navigator.of(context).push(
       SmoothPageRoute<void>(
         builder: (_) => DetailsScreen(
@@ -521,21 +598,42 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
       selectedId: filter,
     );
     if (!mounted) return;
-    if (result != null) showGrid(result.id, preserveQuery: true);
+    if (result != null) {
+      final id = result.id;
+      if (id == null) {
+        showGrid(null, preserveQuery: true);
+      } else {
+        final category = categories.where((c) => c.id == id).firstOrNull;
+        if (category == null) return;
+        final close = await requestCategoryAccess(
+          context,
+          widget.provider,
+          category,
+        );
+        if (!mounted) {
+          close?.call();
+          return;
+        }
+        if (close != null) {
+          leaveCategory();
+          endCategoryVisit = close;
+          showGrid(id, preserveQuery: true);
+        }
+      }
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) categoriesFocus.requestFocus();
     });
   }
 
   void showGrid(String? categoryId, {bool preserveQuery = false}) {
+    if (categoryId == null) leaveCategory();
     if (!preserveQuery) gridQueryController.clear();
     setState(() {
       grid = true;
       filter = categoryId;
       if (!preserveQuery) query = '';
-      gridItems = categoryId == null
-          ? allItems()
-          : loadCategory(categories.firstWhere((c) => c.id == categoryId));
+      gridItems = categoryId == null ? allItems() : gridCategory(categoryId);
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) gridSearch.requestFocus();
@@ -559,47 +657,18 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
     }
     if (featured != null) {
       rows.add(
-        _Section('recent', 'Recently Added', () async {
-          final catalog = await RecentCatalogCache.loadAll(
-            widget.provider,
-            widget.type,
-          );
-          final visible = await locks.visibleItems(
-            catalog,
-            excludeConfiguredLocks: true,
-          );
-          return recentlyAdded(visible);
-        }),
-      );
-    }
-    final rated =
-        seed
-            .where(
-              (item) =>
-                  item.rating != null &&
-                  item.rating! >= 0 &&
-                  item.rating! <= 10,
-            )
-            .toList()
-          ..sort((a, b) => b.rating!.compareTo(a.rating!));
-    if (rated.isNotEmpty) {
-      final recentIds = recentlyAdded(
-        seed,
-      ).take(8).map((item) => item.id).toSet();
-      final alternatives = rated
-          .where((item) => !recentIds.contains(item.id))
-          .toList();
-      rows.add(
         _Section(
-          'rated',
-          'Top Rated',
-          () async => (alternatives.isNotEmpty ? alternatives : rated)
-              .take(20)
-              .toList(),
+          'recent',
+          'Recently Added',
+          () => RecentCatalogCache.load(widget.provider, widget.type),
         ),
       );
     }
+    if (topRated.isNotEmpty) {
+      rows.add(_Section('rated', 'Top Rated', () async => topRated));
+    }
     for (final category in categories) {
+      if (locks.configured(category)) continue;
       rows.add(
         _Section(
           'category:${category.id}',
@@ -634,10 +703,7 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
     final key = _rowKey(rows[index].id);
     if (key.currentState == null && page.hasClients) {
       await page.animateTo(
-        rows
-            .take(index)
-            .fold<double>(0, (sum, section) => sum + _extentFor(section))
-            .clamp(0, page.position.maxScrollExtent),
+        (index * layout.sectionHeight).clamp(0, page.position.maxScrollExtent),
         duration: const Duration(milliseconds: 280),
         curve: Curves.easeOutCubic,
       );
@@ -663,7 +729,7 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
   }
 
   Widget header() => SizedBox(
-    height: 56,
+    height: CatalogLayout.header,
     child: Row(
       children: [
         const Spacer(),
@@ -713,19 +779,33 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
   @override
   Widget build(BuildContext context) {
     if (BrowsingModeSettings.instance.lite) return liteCatalog();
-    final size = MediaQuery.sizeOf(context);
-    final scale = (size.width / 1920).clamp(.65, 1.1);
-    final width = (180 * scale).clamp(122.0, 198.0);
-    posterWidth = width;
-    rowExtent = width * 1.3 + 108;
-    heroExtent = (size.height * .42).clamp(250.0, 460.0);
+    return SafeArea(
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          layout = CatalogLayout(
+            bounds.biggest,
+            MediaQuery.textScalerOf(context),
+          );
+          return buildCatalog();
+        },
+      ),
+    );
+  }
+
+  Widget buildCatalog() {
+    final scale = layout.scale;
     final rows = grid ? const <_Section>[] : _sections;
-    return ColoredBox(
-      color: _background,
+    return CatalogBackground(
+      ambient: ambient,
       child: DefaultTextStyle(
-        style: const TextStyle(fontFamily: 'Roboto', color: Colors.white),
+        style: TextStyle(fontFamily: 'Roboto', color: context.skin.text),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
+          padding: EdgeInsets.fromLTRB(
+            layout.margin,
+            0,
+            layout.margin,
+            layout.bottom,
+          ),
           child: loading
               ? SeriesCatalogSkeleton(label: 'Loading $catalogLower catalog')
               : failed
@@ -750,7 +830,7 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
                   children: [
                     header(),
                     gridControls(),
-                    Expanded(child: gridBody(width)),
+                    Expanded(child: gridBody()),
                   ],
                 )
               : featured == null
@@ -766,7 +846,9 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
                   ListView.builder(
                     key: PageStorageKey('${widget.type.name}-catalog-scroll'),
                     controller: page,
-                    scrollCacheExtent: ScrollCacheExtent.pixels(rowExtent),
+                    scrollCacheExtent: ScrollCacheExtent.pixels(
+                      layout.rowHeight(false),
+                    ),
                     itemCount: rows.length + 1,
                     findChildIndexCallback: (key) {
                       if (key is ValueKey<String> &&
@@ -805,12 +887,11 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
                       final row = index - 2, section = rows[row];
                       return SizedBox(
                         key: ValueKey('series-section:${section.id}'),
-                        height: _extentFor(section),
+                        height: layout.sectionHeight,
                         child: _CatalogSection(
                           key: _rowKey(section.id),
                           section: section,
-                          width: section.landscape ? width * 1.7 : width,
-                          height: _extentFor(section),
+                          layout: layout,
                           provider: widget.provider,
                           watching: watching,
                           onOpen: (item) => open(item),
@@ -838,8 +919,9 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
 
   Widget featuredPanel(double scale) {
     return SizedBox(
-      height: heroExtent,
+      height: layout.hero,
       child: _FeaturedHero(
+        ambient: ambient,
         key: const ValueKey('series-featured-hero'),
         item: featured!,
         scale: scale,
@@ -862,7 +944,7 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
   );
 
   Widget liteCatalog() => ColoredBox(
-    color: const Color(0xff0d121b),
+    color: context.skin.canvas(0xff0d121b),
     child: Padding(
       padding: const EdgeInsets.all(12),
       child: Column(
@@ -912,9 +994,8 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
           ),
           Expanded(
             child: FutureBuilder<List<ContentItem>>(
-              future: filter == null
-                  ? allItems()
-                  : loadCategory(categories.firstWhere((c) => c.id == filter)),
+              key: ValueKey(filter),
+              future: filter == null ? allItems() : gridCategory(filter!),
               builder: (context, snapshot) {
                 if (snapshot.hasError || failed) {
                   return Center(
@@ -1141,7 +1222,8 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
       ],
     ),
   );
-  Widget gridBody(double width) => FutureBuilder<List<ContentItem>>(
+  Widget gridBody() => FutureBuilder<List<ContentItem>>(
+    key: ValueKey(filter),
     future: gridItems,
     builder: (context, snapshot) {
       if (snapshot.hasError) {
@@ -1149,6 +1231,7 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
           child: TextButton(
             onPressed: () {
               categoryData.remove(filter ?? '__all__');
+              categoryData.remove('grid:$filter');
               showGrid(filter);
             },
             child: const Text('Unable to load titles - Retry'),
@@ -1189,7 +1272,12 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
       }
       return LayoutBuilder(
         builder: (context, constraints) {
-          final columns = constraints.maxWidth < 850 ? 6 : 7;
+          final columns = layout.columns;
+          final tileWidth = constraints.maxWidth / columns;
+          final tileHeight = layout
+              .cardHeight(tileWidth - layout.gap)
+              .clamp(1.0, constraints.maxHeight);
+          final spacing = 8 * layout.scale;
           final selectedIndex = restoredGridTitle == null
               ? -1
               : rows.indexWhere((item) => item.id == restoredGridTitle);
@@ -1197,10 +1285,8 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
             restoreGridSelection = false;
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (!mounted || !gridScroll.hasClients) return;
-              final tileWidth =
-                  (constraints.maxWidth - 12 - (columns - 1) * 18) / columns;
               gridScroll.jumpTo(
-                ((selectedIndex ~/ columns) * (tileWidth / .63 + 18)).clamp(
+                ((selectedIndex ~/ columns) * (tileHeight + spacing)).clamp(
                   0,
                   gridScroll.position.maxScrollExtent,
                 ),
@@ -1227,10 +1313,7 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
             if (index < 0 || index >= rows.length) return;
             final ticket = ++gridNavigation;
             final signature = (filter, query, sort);
-            final tileWidth =
-                (constraints.maxWidth - 12 - (columns - 1) * 18) / columns;
-            final tileHeight = tileWidth / .63;
-            final top = 16 + (index ~/ columns) * (tileHeight + 18);
+            final top = (index ~/ columns) * (tileHeight + spacing);
             final target = nodeAt(index);
             if (gridScroll.hasClients) {
               final position = gridScroll.position;
@@ -1238,11 +1321,22 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
               final offset =
                   top < position.pixels ||
                       tileHeight > position.viewportDimension
-                  ? top - 16
+                  ? top
                   : bottom > position.pixels + position.viewportDimension
-                  ? bottom + 16 - position.viewportDimension
+                  ? bottom - position.viewportDimension
                   : position.pixels;
-              gridScroll.jumpTo(offset.clamp(0, position.maxScrollExtent));
+              final destination = offset.clamp(0.0, position.maxScrollExtent);
+              if ((destination - position.pixels).abs() > .5) {
+                if (MediaQuery.disableAnimationsOf(context)) {
+                  gridScroll.jumpTo(destination);
+                } else {
+                  await gridScroll.animateTo(
+                    destination,
+                    duration: const Duration(milliseconds: 180),
+                    curve: Curves.easeOutCubic,
+                  );
+                }
+              }
             }
             WidgetsBinding.instance.scheduleFrame();
             await WidgetsBinding.instance.endOfFrame;
@@ -1257,12 +1351,11 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
           return GridView.builder(
             controller: gridScroll,
             key: ValueKey((filter, query, sort)),
-            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 6),
+            padding: EdgeInsets.zero,
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: columns,
-              childAspectRatio: .63,
-              crossAxisSpacing: 18,
-              mainAxisSpacing: 18,
+              mainAxisExtent: tileHeight,
+              mainAxisSpacing: spacing,
             ),
             itemCount: rows.length,
             itemBuilder: (_, index) => Focus(
@@ -1299,6 +1392,7 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
               },
               child: SeriesPosterCard(
                 item: rows[index],
+                layout: layout,
                 provider: widget.provider,
                 focusNode: nodeAt(index),
                 inlineExpansion: false,
@@ -1322,7 +1416,7 @@ class _Section {
 
 class _CatalogSection extends StatefulWidget {
   final _Section section;
-  final double width, height;
+  final CatalogLayout layout;
   final IptvProvider provider;
   final List<WatchEntry> watching;
   final void Function(ContentItem) onOpen;
@@ -1333,8 +1427,7 @@ class _CatalogSection extends StatefulWidget {
   const _CatalogSection({
     super.key,
     required this.section,
-    required this.width,
-    required this.height,
+    required this.layout,
     required this.provider,
     required this.watching,
     required this.onOpen,
@@ -1358,9 +1451,7 @@ class _CatalogSectionState extends State<_CatalogSection>
   bool visited = false;
   Future<List<ContentItem>> load() async {
     final rows = await widget.section.load();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {}
-    });
+
     if (rows.isEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) widget.onEmpty();
@@ -1377,16 +1468,55 @@ class _CatalogSectionState extends State<_CatalogSection>
     }
   }
 
+  final waiting = FocusNode(
+    debugLabel: 'catalog pending row',
+    skipTraversal: true,
+  );
+  int requestedIndex = 0;
+  @override
+  void dispose() {
+    waiting.dispose();
+    super.dispose();
+  }
+
+  KeyEventResult moveWhileLoading(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.arrowLeft) {
+      widget.onNavigation();
+    } else if (key == LogicalKeyboardKey.arrowDown ||
+        key == LogicalKeyboardKey.arrowUp) {
+      widget.onMove(key == LogicalKeyboardKey.arrowDown ? 1 : -1, 0);
+    } else {
+      return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
   Future<void> focus(int preferred) async {
-    await items;
     if (!mounted) return;
-    await WidgetsBinding.instance.endOfFrame;
-    if (!mounted) return;
+    if (rail.currentState == null) {
+      requestedIndex = preferred;
+      waiting.requestFocus();
+      if (waiting.context != null) {
+        unawaited(Scrollable.ensureVisible(waiting.context!, alignment: 0.5));
+      }
+      return;
+    }
     if (!visited) {
       visited = true;
       updateKeepAlive();
     }
-    await rail.currentState?.focusAt(preferred);
+    final state = rail.currentState;
+    if (state != null) {
+      final restore =
+          state.controller.hasClients && state.controller.offset > .5;
+      await state.focusAt(
+        restore && preferred == 0 ? state.current : preferred,
+      );
+    }
   }
 
   @override
@@ -1396,35 +1526,96 @@ class _CatalogSectionState extends State<_CatalogSection>
       key: sectionRevealKey,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 18, bottom: 8),
-          child: Text(
-            widget.section.title,
-            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w500),
+        SizedBox(
+          height: widget.layout.heading,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              widget.section.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: widget.layout.headingFont,
+                height: 1.2,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
           ),
         ),
-        Expanded(
+        SizedBox(
+          height:
+              (widget.layout.rowHeight(widget.section.landscape) -
+                      widget.layout.heading)
+                  .clamp(0.0, widget.layout.rowRoom),
           child: FutureBuilder<List<ContentItem>>(
             future: items,
             builder: (context, snapshot) {
-              if (snapshot.hasError) {
-                return TextButton(
-                  onPressed: () => setState(() {
-                    items = load();
-                  }),
-                  child: const Text('Unable to load titles - Retry'),
+              if (snapshot.hasError || !snapshot.hasData) {
+                return Focus(
+                  focusNode: waiting,
+                  onKeyEvent: (node, event) {
+                    if (snapshot.hasError &&
+                        node.hasPrimaryFocus &&
+                        event is KeyDownEvent &&
+                        (event.logicalKey == LogicalKeyboardKey.select ||
+                            event.logicalKey == LogicalKeyboardKey.enter)) {
+                      setState(() {
+                        items = load();
+                      });
+                      return KeyEventResult.handled;
+                    }
+                    return moveWhileLoading(node, event);
+                  },
+                  child: ListenableBuilder(
+                    listenable: waiting,
+                    builder: (context, _) => ColoredBox(
+                      color: waiting.hasFocus
+                          ? context.skin.active(const Color(0xff284f77))
+                          : context.skin.panel(0xff151d28),
+                      child: snapshot.hasError
+                          ? TextButton(
+                              onPressed: () => setState(() {
+                                items = load();
+                              }),
+                              child: const Text(
+                                'Unable to load titles - Retry',
+                              ),
+                            )
+                          : Center(
+                              child: Text('Loading ${widget.section.title}...'),
+                            ),
+                    ),
+                  ),
                 );
               }
-              if (!snapshot.hasData) {
-                return const ColoredBox(color: Color(0xff151d28));
-              }
               final rows = snapshot.data!;
+              if (waiting.hasFocus) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (!mounted ||
+                      ModalRoute.of(context)?.isCurrent == false ||
+                      !TickerMode.valuesOf(context).enabled) {
+                    return;
+                  }
+                  if (rows.isEmpty) {
+                    widget.onMove(1, 0);
+                  } else {
+                    unawaited(focus(requestedIndex));
+                  }
+                });
+              }
               return MediaHorizontalRail(
                 key: rail,
                 verticalRevealKey: sectionRevealKey,
                 count: rows.length,
-                width: widget.width + 18,
-                height: widget.height - 54,
+                fitFocusedRow: true,
+                width:
+                    (widget.section.landscape
+                        ? widget.layout.landscape
+                        : widget.layout.poster) +
+                    widget.layout.gap,
+                height:
+                    widget.layout.rowHeight(widget.section.landscape) -
+                    widget.layout.heading,
                 up: () => widget.onMove(-1, rail.currentState?.current ?? 0),
                 down: () => widget.onMove(1, rail.currentState?.current ?? 0),
                 onLeftBoundary: widget.onNavigation,
@@ -1433,10 +1624,11 @@ class _CatalogSectionState extends State<_CatalogSection>
                   final entry = widget.watching
                       .where((e) => e.item.id == item.id)
                       .firstOrNull;
-                  Widget card(FocusNode focus) => SeriesPosterCard(
+                  return SeriesPosterCard(
+                    layout: widget.layout,
                     item: item,
                     provider: widget.provider,
-                    focusNode: focus,
+                    focusNode: node,
                     inlineExpansion: false,
                     onFocus: () => widget.onFocus?.call(item),
                     progress: widget.section.landscape ? entry : null,
@@ -1451,10 +1643,6 @@ class _CatalogSectionState extends State<_CatalogSection>
                           )
                         : null,
                     onDetails: () => widget.onOpen(item),
-                  );
-                  return Padding(
-                    padding: const EdgeInsets.fromLTRB(4, 6, 14, 12),
-                    child: card(node),
                   );
                 },
               );
@@ -1471,12 +1659,14 @@ class SeriesPosterCard extends StatelessWidget {
   final ContentItem item;
   final IptvProvider provider;
   final bool inlineExpansion;
+  final CatalogLayout? layout;
   final FocusNode? focusNode;
   final WatchEntry? progress;
   final VoidCallback onOpen;
   final VoidCallback? onDetails, onFocus, onRemove;
   const SeriesPosterCard({
     this.inlineExpansion = true,
+    this.layout,
     super.key,
     required this.item,
     required this.provider,
@@ -1508,155 +1698,158 @@ class SeriesPosterCard extends StatelessWidget {
     },
     child: TextButton(
       focusNode: focusNode,
+      // A button layer builder enables Material clipping by default. Only the
+      // artwork should be clipped, never the progress bar or captions.
+      clipBehavior: Clip.none,
       onFocusChange: (focused) {
         if (focused) onFocus?.call();
       },
       onPressed: onOpen,
       onLongPress: onRemove ?? onDetails,
-      style: TextButton.styleFrom(
-        padding: EdgeInsets.zero,
-        foregroundColor: Colors.white,
-      ),
+      style:
+          TextButton.styleFrom(
+            padding: EdgeInsets.zero,
+            foregroundColor: context.skin.text,
+            overlayColor: Colors.transparent,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(context.skin.cardRadius),
+            ),
+          ).copyWith(
+            // The card paints and scales its own focus ring within its slot.
+            side: const WidgetStatePropertyAll(BorderSide.none),
+            backgroundBuilder: (_, _, child) =>
+                child ?? const SizedBox.shrink(),
+            backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
+          ),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final focused = Focus.of(context).hasFocus;
-          final movie = item.type == ContentType.movies;
-          final expansion = movie ? 1.28 : 1.22;
-          return TweenAnimationBuilder<double>(
-            tween: Tween(
-              begin: 1,
-              end: focused && inlineExpansion ? expansion : 1,
-            ),
-            builder: (_, factor, child) => OverflowBox(
-              minWidth: 0,
-              maxWidth: double.infinity,
-              child: SizedBox(
-                width:
-                    constraints.maxWidth /
-                    (inlineExpansion ? expansion : 1) *
-                    factor,
-                height: constraints.maxHeight,
-                child: child,
-              ),
-            ),
-            duration: const Duration(milliseconds: 240),
-            curve: Curves.easeOutCubic,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 240),
-              curve: Curves.easeOutCubic,
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(
-                color: focused ? const Color(0xff25364a) : Colors.transparent,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: focused ? _blue : Colors.transparent,
-                  width: 2,
+          final metrics =
+              layout ??
+              CatalogLayout(
+                Size(
+                  constraints.maxWidth,
+                  (constraints.maxWidth / 220).clamp(.6, 1.0) * 1080,
                 ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(7),
-                      child: progress == null
-                          ? CatalogPosterArtwork(item: item, provider: provider)
-                          : ContinueWatchingArtwork(item: item),
+                MediaQuery.textScalerOf(context),
+                reserveRating:
+                    inlineExpansion &&
+                    item.type == ContentType.movies &&
+                    item.rating != null,
+              );
+          final label = CatalogLabel.from(item);
+          final resume = progress;
+          final landscape = resume != null;
+          final available = constraints.maxWidth - metrics.gap;
+          final imageWidth = metrics
+              .maxImageWidth(constraints.maxHeight, resume: landscape)
+              .clamp(1.0, available < 1 ? 1.0 : available);
+          final metadata = [
+            if (inlineExpansion &&
+                focused &&
+                item.type == ContentType.movies &&
+                item.rating != null)
+              '\u2605 ${item.rating!.toStringAsFixed(1)}/10',
+          ].join(' \u00b7 ');
+          Widget secondary(String value) => SizedBox(
+            height: metrics.metaHeight,
+            child: value.isEmpty
+                ? null
+                : Text(
+                    value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: metrics.metaFont,
+                      height: 1.2,
+                      color: context.skin.dim(0xffb4becc),
                     ),
                   ),
-                  if (progress != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 5),
-                      child: LinearProgressIndicator(
-                        value: progress!.duration.inMilliseconds > 0
-                            ? (progress!.position.inMilliseconds /
-                                      progress!.duration.inMilliseconds)
-                                  .clamp(0, 1)
-                            : 0,
-                        color: _blue,
-                        backgroundColor: Colors.white24,
-                        minHeight: 3,
-                      ),
-                    ),
-                  const SizedBox(height: 7),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 38),
-                    child: Text(
-                      item.name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        height: 1.2,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
+          );
+          return Center(
+            child: AnimatedScale(
+              scale: focused
+                  ? context.skin.zoom((landscape ? 1.03 : CatalogLayout.zoom))
+                  : 1,
+              duration: context.skin.motion(160),
+              curve: Curves.easeOutCubic,
+              child: AnimatedContainer(
+                width: imageWidth + metrics.inset * 2,
+                duration: context.skin.motion(160),
+                padding: EdgeInsets.all(
+                  metrics.inset - context.skin.borderWidth,
+                ),
+                decoration: BoxDecoration(
+                  boxShadow: context.skin.shadow(focused),
+                  color: focused
+                      ? context.skin.active(const Color(0xff25364a))
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(context.skin.radius(10)),
+                  border: Border.all(
+                    color: focused ? context.skin.accent : Colors.transparent,
+                    width: context.skin.borderWidth,
                   ),
-                  if (movie && inlineExpansion)
-                    SizedBox(
-                      height: 34,
-                      child: focused
-                          ? Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  [
-                                    if (item.releaseYear != null)
-                                      '${item.releaseYear}',
-                                    if (item.rating != null)
-                                      '\u2605 ${item.rating!.toStringAsFixed(1)}/10',
-                                    'Movie',
-                                  ].join(' \u00b7 '),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    color: Color(0xffb4becc),
-                                  ),
-                                ),
-                                if (progress != null)
-                                  Text(
-                                    'Resume - ${progress!.remainingLabel}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      color: Color(0xffb4becc),
-                                    ),
-                                  ),
-                              ],
-                            )
-                          : progress != null
-                          ? Text(
-                              'Resume - ${progress!.remainingLabel}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: Color(0xffb4becc),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    AspectRatio(
+                      aspectRatio: landscape ? 16 / 9 : 2 / 3,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(
+                          context.skin.radius(7),
+                        ),
+                        child: landscape
+                            ? ContinueWatchingArtwork(item: item)
+                            : CatalogPosterArtwork(
+                                item: item,
+                                provider: provider,
                               ),
-                            )
-                          : null,
-                    )
-                  else if (progress != null)
-                    Text(
-                      'Resume \u00b7 ${item.type == ContentType.series && progress!.episode != null ? 'S${progress!.episode!.season} E${progress!.episode!.number} \u00b7 ' : ''}${progress!.remainingLabel}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: Color(0xffb4becc),
-                      ),
-                    )
-                  else if (item.releaseYear != null)
-                    Text(
-                      '${item.releaseYear}',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: Color(0xffb4becc),
                       ),
                     ),
-                ],
+                    if (resume != null)
+                      Padding(
+                        padding: EdgeInsets.only(top: 5 * metrics.scale),
+                        child: LinearProgressIndicator(
+                          value: resume.duration.inMilliseconds > 0
+                              ? (resume.position.inMilliseconds /
+                                        resume.duration.inMilliseconds)
+                                    .clamp(0, 1)
+                              : 0,
+                          color: context.skin.accent,
+                          backgroundColor: context.skin.subtleBorder,
+                          minHeight: 4 * metrics.scale,
+                        ),
+                      ),
+                    SizedBox(height: 7 * metrics.scale),
+                    SizedBox(
+                      height: metrics.titleHeight,
+                      child: Text(
+                        label.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: metrics.titleFont,
+                          height: 1.2,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    if (metrics.reserveRating || metadata.isNotEmpty)
+                      secondary(metadata),
+                    if (resume != null)
+                      secondary(
+                        [
+                          'Resume',
+                          if (item.type == ContentType.series &&
+                              resume.episode != null)
+                            'S${resume.episode!.season} E${resume.episode!.number}',
+                          resume.remainingLabel,
+                        ].join(' \u00b7 '),
+                      ),
+                  ],
+                ),
               ),
             ),
           );
@@ -1667,12 +1860,14 @@ class SeriesPosterCard extends StatelessWidget {
 }
 
 class _FeaturedHero extends StatefulWidget {
+  final AmbientArtwork ambient;
   final ContentItem item;
   final Future<SeriesDetails> details;
   final FocusNode detailsFocus;
   final VoidCallback onDetails, up, down, left;
   final double scale;
   const _FeaturedHero({
+    required this.ambient,
     super.key,
     required this.item,
     required this.details,
@@ -1704,11 +1899,20 @@ class _FeaturedHeroState extends State<_FeaturedHero> {
     if (oldWidget.item.id != widget.item.id) {
       artworkRetries.dispose();
       artworkRetries = ArtworkRetryScope();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.ambient.clear();
+      });
       brokenBackdrop = null;
       arrivingLogo = null;
       arrivingBackdrop = null;
       artwork = loadArtwork();
     }
+  }
+
+  Widget Function(BuildContext, ImageProvider)? ambientBuilder(String url) {
+    if (context.skin.prefs['backgroundStyle'] != 'ambient') return null;
+    return (_, image) =>
+        AmbientSource(image, widget.ambient, key: ValueKey(url));
   }
 
   Widget recoverBackdrop(MediaDetails? info) {
@@ -1725,6 +1929,7 @@ class _FeaturedHeroState extends State<_FeaturedHero> {
           : SharedArtworkImage(
               kind: ArtworkKind.backdrop,
               imageUrl: snapshot.data.toString(),
+              imageBuilder: ambientBuilder(snapshot.data.toString()),
               fit: BoxFit.cover,
               alignment: Alignment.centerRight,
             ),
@@ -1798,9 +2003,9 @@ class _FeaturedHeroState extends State<_FeaturedHero> {
       return KeyEventResult.ignored;
     },
     child: Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: EdgeInsets.only(bottom: 4 * widget.scale),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(context.skin.radius(12)),
         child: FutureBuilder<SeriesDetails>(
           key: ValueKey(widget.item.id),
           future: widget.details,
@@ -1814,54 +2019,67 @@ class _FeaturedHeroState extends State<_FeaturedHero> {
                 return Stack(
                   fit: StackFit.expand,
                   children: [
-                    const ColoredBox(color: Color(0xff151d28)),
+                    ColoredBox(color: context.skin.panel(0xff151d28)),
                     if (backdrop != null)
                       SharedArtworkImage(
                         kind: ArtworkKind.backdrop,
                         imageUrl: backdrop.toString(),
+                        imageBuilder: ambientBuilder(backdrop.toString()),
                         fit: BoxFit.cover,
                         alignment: Alignment.centerRight,
                         errorWidget: (_, _, _) => recoverBackdrop(info),
                       ),
-                    const DecoratedBox(
+                    DecoratedBox(
                       decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            Color(0xdd0b1018),
-                            Color(0x660b1018),
-                            Color(0x000b1018),
-                            Color(0x000b1018),
-                          ],
-                          stops: [0, .32, .62, 1],
-                        ),
+                        gradient: !context.skin.prefs.classic
+                            ? context.skin.heroGradient
+                            : LinearGradient(
+                                colors: [
+                                  context.skin.canvas(0xe60b1018),
+                                  context.skin.canvas(0xb00b1018),
+                                  context.skin.canvas(0x330b1018),
+                                  context.skin.canvas(0x000b1018),
+                                ],
+                                stops: [0, .4, .68, 1],
+                              ),
                       ),
                     ),
                     Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          SizedBox(
-                            width: MediaQuery.sizeOf(context).width * .48,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                if ((images.data?.$1 ?? arrivingLogo) != null)
-                                  SharedArtworkImage(
-                                    imageUrl: (images.data?.$1 ?? arrivingLogo)
-                                        .toString(),
-                                    kind: ArtworkKind.logo,
-                                    height: 54 * widget.scale,
-                                    width: 300 * widget.scale,
-                                    alignment: Alignment.centerLeft,
-                                    fit: BoxFit.contain,
-                                    errorWidget: (_, _, _) => Text(
-                                      widget.item.type == ContentType.movies
-                                          ? widget.item.name
-                                          : TmdbCastService.cleanSeriesTitle(
-                                              widget.item.name,
-                                            ),
+                      padding: EdgeInsets.all(20 * widget.scale),
+                      child: LayoutBuilder(
+                        builder: (context, bounds) => Align(
+                          alignment: Alignment.centerLeft,
+                          child: FittedBox(
+                            alignment: Alignment.centerLeft,
+                            fit: BoxFit.scaleDown,
+                            child: SizedBox(
+                              width: bounds.maxWidth * .54,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  if ((images.data?.$1 ?? arrivingLogo) != null)
+                                    SharedArtworkImage(
+                                      imageUrl:
+                                          (images.data?.$1 ?? arrivingLogo)
+                                              .toString(),
+                                      kind: ArtworkKind.logo,
+                                      height: 54 * widget.scale,
+                                      width: 300 * widget.scale,
+                                      alignment: Alignment.centerLeft,
+                                      fit: BoxFit.contain,
+                                      errorWidget: (_, _, _) => Text(
+                                        widget.item.name,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 34 * widget.scale,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    )
+                                  else
+                                    Text(
+                                      widget.item.name,
                                       maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
@@ -1869,60 +2087,51 @@ class _FeaturedHeroState extends State<_FeaturedHero> {
                                         fontWeight: FontWeight.w600,
                                       ),
                                     ),
-                                  )
-                                else
-                                  Text(
-                                    widget.item.type == ContentType.movies
-                                        ? widget.item.name
-                                        : TmdbCastService.cleanSeriesTitle(
-                                            widget.item.name,
-                                          ),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 34 * widget.scale,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                if (info != null)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 8),
-                                    child: Text(
-                                      [
-                                        TmdbCastService.configured.year(info) ??
-                                            '',
-                                        info.genre,
-                                        if (snapshot.data!.episodes.isNotEmpty)
-                                          '${snapshot.data!.episodes.map((e) => e.season).toSet().length} Seasons',
-                                        if (info.rating.isNotEmpty)
-                                          '\u2605 ${double.tryParse(info.rating)?.toStringAsFixed(1) ?? info.rating}',
-                                      ].where((s) => s.isNotEmpty).join(' \u00b7 '),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 16 * widget.scale,
-                                        color: const Color(0xffb4becc),
+                                  if (info != null)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 8),
+                                      child: Text(
+                                        [
+                                          TmdbCastService.configured.year(
+                                                info,
+                                              ) ??
+                                              '',
+                                          info.genre,
+                                          if (snapshot
+                                              .data!
+                                              .episodes
+                                              .isNotEmpty)
+                                            '${snapshot.data!.episodes.map((e) => e.season).toSet().length} Seasons',
+                                          if (info.rating.isNotEmpty)
+                                            '\u2605 ${double.tryParse(info.rating)?.toStringAsFixed(1) ?? info.rating}',
+                                        ].where((s) => s.isNotEmpty).join(' \u00b7 '),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 16 * widget.scale,
+                                          color: context.skin.dim(0xffb4becc),
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                if (info != null && info.synopsis.isNotEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 10),
-                                    child: Text(
-                                      info.synopsis,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 19 * widget.scale,
-                                        height: 1.3,
-                                        color: const Color(0xffb4becc),
+                                  if (info != null && info.synopsis.isNotEmpty)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 10),
+                                      child: Text(
+                                        info.synopsis,
+                                        maxLines: widget.scale >= .9 ? 3 : 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 19 * widget.scale,
+                                          height: 1.3,
+                                          color: context.skin.dim(0xffb4becc),
+                                        ),
                                       ),
                                     ),
-                                  ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
-                        ],
+                        ),
                       ),
                     ),
                   ],
@@ -1949,7 +2158,7 @@ class SeriesCatalogSkeleton extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SizedBox(height: 56),
-        Container(height: 200, color: const Color(0xff151d28)),
+        Container(height: 200, color: context.skin.panel(0xff151d28)),
         const SizedBox(height: 20),
         Expanded(
           child: ListView.separated(
@@ -1957,7 +2166,7 @@ class SeriesCatalogSkeleton extends StatelessWidget {
             itemCount: 6,
             separatorBuilder: (_, _) => const SizedBox(width: 18),
             itemBuilder: (_, _) =>
-                Container(width: 130, color: const Color(0xff202a36)),
+                Container(width: 130, color: context.skin.panel(0xff202a36)),
           ),
         ),
       ],

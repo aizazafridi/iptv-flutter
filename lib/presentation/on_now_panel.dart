@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../domain/models.dart';
@@ -10,13 +11,17 @@ class OnNowPanel extends StatefulWidget {
   final bool embedded;
   final FocusNode? entryFocusNode;
   final IptvProvider provider;
+  final Future<List<EpgProgramme>> Function(ContentItem)? loadGuide;
   final Future<void> Function(ContentItem) onOpen;
+  final ValueChanged<Future<Object?>>? onInitialLoad;
   const OnNowPanel({
+    this.onInitialLoad,
     super.key,
     required this.provider,
     required this.onOpen,
     this.embedded = false,
     this.entryFocusNode,
+    this.loadGuide,
   });
   @override
   State<OnNowPanel> createState() => _OnNowPanelState();
@@ -27,10 +32,15 @@ class _OnNowPanelState extends State<OnNowPanel> {
   late Future<List<ContentItem>> channels = load();
   late final locks = CategoryLocks.forProvider(widget.provider);
   final guides = <String, Future<List<EpgProgramme>>>{};
+  // Bound concurrent guide parsing as well as downloads. Each lane advances
+  // independently, so one unresponsive channel cannot block the entire row.
+  final _lanes = List.generate(2, (_) => Future<void>.value());
+  int _generation = 0;
   Timer? timer;
   @override
   void initState() {
     super.initState();
+    widget.onInitialLoad?.call(channels);
     recent.changes.addListener(refresh);
     locks.addListener(refresh);
     timer = Timer.periodic(const Duration(minutes: 1), (_) => refresh());
@@ -39,6 +49,7 @@ class _OnNowPanelState extends State<OnNowPanel> {
   void refresh() {
     if (mounted) {
       setState(() {
+        _generation++;
         guides.clear();
         channels = load();
       });
@@ -64,16 +75,27 @@ class _OnNowPanelState extends State<OnNowPanel> {
   }
 
   Future<List<EpgProgramme>> guide(ContentItem item) =>
-      guides.putIfAbsent(item.id, () async {
-        final p = widget.provider;
-        return p is EpgProvider
-            ? (p as EpgProvider).getEpg(item)
-            : <EpgProgramme>[];
+      guides.putIfAbsent(item.id, () {
+        final lane = guides.length % _lanes.length;
+        final generation = _generation;
+        final result = _lanes[lane].then<List<EpgProgramme>>((_) {
+          if (!mounted || generation != _generation) return <EpgProgramme>[];
+          final shared = widget.loadGuide;
+          if (shared != null) return shared(item);
+          final provider = widget.provider;
+          if (provider is! EpgProvider) return <EpgProgramme>[];
+          return (provider as EpgProvider).getEpg(item);
+        });
+        widget.onInitialLoad?.call(result);
+        _lanes[lane] = result.then<void>((_) {}, onError: (Object _) {});
+        return result;
       });
   @override
   Widget build(BuildContext context) => Material(
-    color: widget.embedded ? Colors.transparent : const Color(0xff191d24),
-    borderRadius: BorderRadius.circular(14),
+    color: widget.embedded
+        ? Colors.transparent
+        : context.skin.panel(0xff191d24),
+    borderRadius: BorderRadius.circular(context.skin.radius(14)),
     child: Padding(
       padding: const EdgeInsets.all(14),
       child: Column(
@@ -109,10 +131,13 @@ class _OnNowPanelState extends State<OnNowPanel> {
                 if (rows.isEmpty) {
                   return Focus(
                     focusNode: widget.entryFocusNode,
-                    child: const Center(
+                    child: Center(
                       child: Text(
                         'Watch a channel to see what is on now.',
-                        style: TextStyle(color: Colors.white54, fontSize: 12),
+                        style: TextStyle(
+                          color: context.skin.mutedText,
+                          fontSize: 12,
+                        ),
                       ),
                     ),
                   );
@@ -127,7 +152,9 @@ class _OnNowPanelState extends State<OnNowPanel> {
                           focusNode: item.id == rows.first.id
                               ? widget.entryFocusNode
                               : null,
-                          focusColor: const Color(0xff284f77),
+                          focusColor: context.skin.active(
+                            const Color(0xff284f77),
+                          ),
                           dense: true,
                           contentPadding: EdgeInsets.zero,
                           title: Row(
@@ -159,9 +186,9 @@ class _OnNowPanelState extends State<OnNowPanel> {
                                       maxLines: 1,
                                       textAlign: TextAlign.right,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 11,
-                                        color: Colors.white54,
+                                        color: context.skin.mutedText,
                                       ),
                                     );
                                   },

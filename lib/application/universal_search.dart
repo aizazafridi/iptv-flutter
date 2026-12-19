@@ -114,7 +114,9 @@ class UniversalSearchController extends ChangeNotifier {
       order.where(
         (type) =>
             provider.supportedTypes.contains(type) &&
-            (!cachedOnly || RecentCatalogCache.peekAll(provider, type) != null),
+            (!cachedOnly ||
+                RecentCatalogCache.peek(provider, type) != null ||
+                RecentCatalogCache.peekAll(provider, type) != null),
       ),
     );
     if (!_disposed) notifyListeners();
@@ -130,6 +132,16 @@ class UniversalSearchController extends ChangeNotifier {
 
   Future<void> _load(ContentType type, int version) async {
     try {
+      if (_coldCatalogsDeferred && query.isEmpty) {
+        final titles = type == ContentType.live
+            ? <ContentItem>[]
+            : await RecentCatalogCache.load(provider, type);
+        if (_disposed || version != generation) return;
+        results[type] = titles.take(20).toList();
+        loading.remove(type);
+        notifyListeners();
+        return;
+      }
       final source = RecentCatalogCache.loadAll(provider, type);
       final index = await SearchIndex.forCatalog(provider, type, source);
       await locks.load();
@@ -153,6 +165,10 @@ class UniversalSearchController extends ChangeNotifier {
     }
     if (_disposed || version != generation) return;
     loading.remove(type);
+    if (_coldCatalogsDeferred && query.isEmpty) {
+      notifyListeners();
+      return;
+    }
     unawaited(_run());
   }
 
@@ -162,6 +178,10 @@ class UniversalSearchController extends ChangeNotifier {
     void apply() {
       if (_disposed) return;
       query = value.trim().replaceAll(RegExp(r'\s+'), ' ');
+      if (query.isEmpty && _coldCatalogsDeferred) {
+        reload(cachedOnly: true);
+        return;
+      }
       if (query.isNotEmpty && _coldCatalogsDeferred) {
         reload();
         if (loading.isNotEmpty) return;
@@ -192,19 +212,18 @@ class UniversalSearchController extends ChangeNotifier {
       if (index == null) continue;
       List<ContentItem> matches;
       if (query.isEmpty) {
-        matches =
-            type == ContentType.live
-                  ? []
-                  : index.entries
-                        .map((e) => e.item)
-                        .where(
-                          (item) =>
-                              item.addedAt != null &&
-                              allowed[type]!.contains(item.id),
-                        )
-                        .toList()
-              ..sort((a, b) => b.addedAt!.compareTo(a.addedAt!));
-        matches = matches.take(20).toList();
+        try {
+          matches = type == ContentType.live
+              ? []
+              : (await RecentCatalogCache.load(
+                  provider,
+                  type,
+                )).take(20).toList();
+        } catch (_) {
+          if (_disposed || ticket != _queryVersion) return;
+          errors.add(type);
+          continue;
+        }
       } else {
         matches = await index.search(
           query,

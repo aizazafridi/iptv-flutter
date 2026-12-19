@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import '../data/artwork_repository.dart';
 import 'shared_artwork_image.dart';
 import 'package:flutter/material.dart';
@@ -81,19 +82,22 @@ class _NextEpisodeCountdownState extends State<NextEpisodeCountdown>
   @override
   Widget build(BuildContext context) {
     final image = widget.episode.artwork ?? widget.artwork;
-    const placeholder = ColoredBox(
-      color: Color(0xff293443),
-      child: Icon(Icons.live_tv, color: Colors.white54),
+    final placeholder = ColoredBox(
+      color: context.skin.raised(0xff293443),
+      child: Icon(Icons.live_tv, color: context.skin.mutedText),
     );
     final buttonStyle = ButtonStyle(
       backgroundColor: WidgetStateProperty.resolveWith(
         (states) => states.contains(WidgetState.focused)
-            ? Colors.white
-            : const Color(0xff383838),
+            ? context.skin.highlight(Colors.white)
+            : context.skin.raised(0xff383838),
       ),
       foregroundColor: WidgetStateProperty.resolveWith(
-        (states) =>
-            states.contains(WidgetState.focused) ? Colors.black : Colors.white,
+        (states) => states.contains(WidgetState.focused)
+            ? (context.skin.prefs.originalColors
+                  ? Colors.black
+                  : context.skin.onAccent)
+            : context.skin.text,
       ),
     );
 
@@ -120,15 +124,15 @@ class _NextEpisodeCountdownState extends State<NextEpisodeCountdown>
         width: 280,
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: const Color(0xf51b212b),
-          borderRadius: BorderRadius.circular(12),
+          color: context.skin.panel(0xf51b212b),
+          borderRadius: BorderRadius.circular(context.skin.radius(12)),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             ClipRRect(
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(context.skin.radius(8)),
               child: AspectRatio(
                 aspectRatio: 2.4,
                 child: image == null
@@ -144,14 +148,14 @@ class _NextEpisodeCountdownState extends State<NextEpisodeCountdown>
             const SizedBox(height: 8),
             Text(
               'Season ${widget.episode.season} · Episode ${widget.episode.number}',
-              style: const TextStyle(color: Colors.white70, fontSize: 12),
+              style: TextStyle(color: context.skin.secondaryText, fontSize: 12),
             ),
             Text(
               widget.episode.title,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Colors.white,
+              style: TextStyle(
+                color: context.skin.text,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -182,8 +186,8 @@ class _NextEpisodeCountdownState extends State<NextEpisodeCountdown>
                   key: const ValueKey('up-next-panel-progress'),
                   value: timer.value,
                   minHeight: 3,
-                  color: Colors.white,
-                  backgroundColor: Colors.white24,
+                  color: context.skin.highlight(Colors.white),
+                  backgroundColor: context.skin.subtleBorder,
                 ),
               ),
             const SizedBox(height: 6),

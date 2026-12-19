@@ -67,7 +67,19 @@ class MyList extends ChangeNotifier {
           groups.hasMembership(item.id, saved: true));
   Future<List<ContentItem>> items(ContentType type) async {
     await load();
-    return _items.where((item) => item.type == type && contains(item)).toList();
+    // Each row is already saved. Calling contains here rescanned the list
+    // once per title while preparing previews and the featured channel.
+    if (type != ContentType.live) {
+      return _items.where((item) => item.type == type).toList();
+    }
+    final grouped = {for (final group in groups.groups) ...group.channels};
+    return [
+      for (final item in _items)
+        if (item.type == type &&
+            (groups.generalContains(item.id, saved: true) ||
+                grouped.contains(item.id)))
+          item,
+    ];
   }
 
   Future<void> saveLiveMembership(

@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -610,7 +611,10 @@ class _YoutubeTrailerScreenState extends State<YoutubeTrailerScreen>
                   Align(
                     alignment: Alignment.bottomCenter,
                     child: ColoredBox(
-                      color: Colors.black87,
+                      color: context.skin.base(
+                        Colors.black87,
+                        context.skin.controls,
+                      ),
                       child: Padding(
                         padding: const EdgeInsets.all(16),
                         child: Column(
@@ -622,7 +626,7 @@ class _YoutubeTrailerScreenState extends State<YoutubeTrailerScreen>
                               style: TextStyle(
                                 fontSize: 13,
                                 color: bridge.error == null
-                                    ? Colors.white60
+                                    ? context.skin.ink(Colors.white60)
                                     : Colors.orangeAccent,
                               ),
                             ),

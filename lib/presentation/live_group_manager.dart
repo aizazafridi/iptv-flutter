@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -93,7 +94,7 @@ class _ManagerState extends State<_Manager> {
     final choice = await showDialog<String>(
       context: context,
       builder: (context) => SimpleDialog(
-        backgroundColor: const Color(0xff1b222d),
+        backgroundColor: context.skin.panel(0xff1b222d),
         title: Text(group.name, style: const TextStyle(fontSize: 20)),
         children: [
           for (final label in [
@@ -190,8 +191,10 @@ class _ManagerState extends State<_Manager> {
   Widget build(BuildContext context) => PopScope(
     canPop: !busy,
     child: AlertDialog(
-      backgroundColor: const Color(0xff1b222d),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      backgroundColor: context.skin.panel(0xff1b222d),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(context.skin.radius(16)),
+      ),
       title: const Text('Manage Groups', style: TextStyle(fontSize: 22)),
       content: SizedBox(
         width: 540,
@@ -200,11 +203,14 @@ class _ManagerState extends State<_Manager> {
           listenable: groups,
           builder: (_, _) => Column(
             children: [
-              const Align(
+              Align(
                 alignment: Alignment.centerLeft,
                 child: Text(
                   'Select a group to rename, move, organize or delete.',
-                  style: TextStyle(fontSize: 12, color: Color(0xffaab8c9)),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: context.skin.dim(0xffaab8c9),
+                  ),
                 ),
               ),
               const SizedBox(height: 8),
@@ -395,7 +401,7 @@ class _RemoteOrderState extends State<_RemoteOrder> {
         if (!didPop && !busy && moving != null) cancel();
       },
       child: AlertDialog(
-        backgroundColor: const Color(0xff1b222d),
+        backgroundColor: context.skin.panel(0xff1b222d),
         title: Text(widget.title, style: const TextStyle(fontSize: 20)),
         content: SizedBox(
           width: 540,
@@ -406,7 +412,7 @@ class _RemoteOrderState extends State<_RemoteOrder> {
                 moving == null
                     ? 'Select a row, then press OK to move it.'
                     : 'Moving ${widget.names[moving]} - Up/Down to move, OK to save, Back to cancel',
-                style: const TextStyle(fontSize: 12, color: Color(0xff64b5f6)),
+                style: TextStyle(fontSize: 12, color: context.skin.accent),
               ),
               const SizedBox(height: 8),
               Expanded(

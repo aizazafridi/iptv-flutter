@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
@@ -282,19 +283,19 @@ class _TvGuideScreenState extends State<TvGuideScreen> {
         .where(
           (item) =>
               !locks.titleHidden(item) &&
-              !locks.titleLocked(item) &&
+              !locks.titleConfigured(item) &&
               (item.categoryId == null ||
                   !locks.hidden(
                         Category(item.categoryId!, '', ContentType.live),
                       ) &&
-                      !locks.isLocked(
+                      !locks.configured(
                         Category(item.categoryId!, '', ContentType.live),
                       )),
         )
         .toList();
     final available = await widget.provider.getCategories(ContentType.live);
     categories = available
-        .where((c) => !locks.hidden(c) && !locks.isLocked(c))
+        .where((c) => !locks.hidden(c) && !locks.configured(c))
         .toList();
     if (!initializedCategory) {
       categoryId =
@@ -394,12 +395,12 @@ class _TvGuideScreenState extends State<TvGuideScreen> {
                             const Center(
                               child: CircularProgressIndicator(strokeWidth: 2),
                             ),
-                          const Positioned(
+                          Positioned(
                             right: 8,
                             bottom: 8,
                             child: Icon(
                               Icons.fullscreen,
-                              color: Colors.white70,
+                              color: context.skin.secondaryText,
                               size: 20,
                             ),
                           ),
@@ -408,13 +409,13 @@ class _TvGuideScreenState extends State<TvGuideScreen> {
                     ),
                   ),
                 )
-              : const ColoredBox(
-                  color: Color(0xff252c36),
+              : ColoredBox(
+                  color: context.skin.raised(0xff252c36),
                   child: Center(
                     child: Icon(
                       Icons.tv_outlined,
                       size: 32,
-                      color: Colors.white54,
+                      color: context.skin.mutedText,
                     ),
                   ),
                 ),
@@ -439,8 +440,8 @@ class _TvGuideScreenState extends State<TvGuideScreen> {
                     '${channel.name} - LIVE TV',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Color(0xff9bc7ff),
+                    style: TextStyle(
+                      color: context.skin.tint(0xff9bc7ff),
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
@@ -458,7 +459,10 @@ class _TvGuideScreenState extends State<TvGuideScreen> {
                   const SizedBox(height: 6),
                   Text(
                     '${time(p.start)} - ${time(p.end)}',
-                    style: const TextStyle(fontSize: 13, color: Colors.white60),
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: context.skin.ink(Colors.white60),
+                    ),
                   ),
                   if (p.isCurrent(now)) ...[
                     const SizedBox(height: 7),
@@ -467,8 +471,8 @@ class _TvGuideScreenState extends State<TvGuideScreen> {
                           now.difference(p.start).inMilliseconds /
                           p.end.difference(p.start).inMilliseconds,
                       minHeight: 4,
-                      color: const Color(0xff529cff),
-                      backgroundColor: Colors.white24,
+                      color: context.skin.tint(0xff529cff),
+                      backgroundColor: context.skin.subtleBorder,
                     ),
                   ],
                   const SizedBox(height: 7),
@@ -477,9 +481,9 @@ class _TvGuideScreenState extends State<TvGuideScreen> {
                       p.description,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
-                        color: Colors.white60,
+                        color: context.skin.ink(Colors.white60),
                       ),
                     ),
                   ),
@@ -498,7 +502,7 @@ class _TvGuideScreenState extends State<TvGuideScreen> {
         height: rowExtent - cellGap,
         margin: const EdgeInsets.only(right: cellGap),
         padding: const EdgeInsets.symmetric(horizontal: 10),
-        color: const Color(0xff1d242c),
+        color: context.skin.panel(0xff1d242c),
         child: Material(
           color: Colors.transparent,
           child: Focus(
@@ -513,7 +517,7 @@ class _TvGuideScreenState extends State<TvGuideScreen> {
               onFocusChange: (focused) {
                 if (focused) unawaited(channelFocused(item));
               },
-              focusColor: const Color(0xff365777),
+              focusColor: context.skin.active(const Color(0xff365777)),
               onTap: () {
                 unawaited(activateChannel(item));
               },
@@ -557,9 +561,9 @@ class _TvGuideScreenState extends State<TvGuideScreen> {
             }
             final entries = snapshot.data!;
             if (entries.isEmpty) {
-              return const Text(
+              return Text(
                 'Programme guide unavailable',
-                style: TextStyle(color: Colors.white54, fontSize: 12),
+                style: TextStyle(color: context.skin.mutedText, fontSize: 12),
               );
             }
             if (selection.value == null &&
@@ -651,10 +655,10 @@ class _TvGuideScreenState extends State<TvGuideScreen> {
     child: Scaffold(
       backgroundColor: widget.activePreview
           ? Colors.transparent
-          : const Color(0xff101419),
+          : context.skin.canvas(0xff101419),
       appBar: AppBar(
         toolbarHeight: 48,
-        backgroundColor: const Color(0xff101419),
+        backgroundColor: context.skin.canvas(0xff101419),
         leading: BackButton(
           onPressed: widget.onClose ?? () => Navigator.pop(context),
         ),
@@ -687,21 +691,21 @@ class _TvGuideScreenState extends State<TvGuideScreen> {
           ),
           Expanded(
             child: ColoredBox(
-              color: const Color(0xff101419),
+              color: context.skin.canvas(0xff101419),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Column(
                   children: [
-                    const Divider(color: Colors.white24, height: 1),
+                    Divider(color: context.skin.subtleBorder, height: 1),
                     SizedBox(
                       height: 48,
                       child: Row(
                         children: [
-                          const Text(
+                          Text(
                             'TV GUIDE',
                             style: TextStyle(
                               fontSize: 15,
-                              color: Color(0xff9bc7ff),
+                              color: context.skin.tint(0xff9bc7ff),
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -790,10 +794,14 @@ class _TvGuideScreenState extends State<TvGuideScreen> {
                                           side: const BorderSide(
                                             color: Colors.transparent,
                                           ),
-                                          foregroundColor: Colors.white,
+                                          foregroundColor: context.skin.ink(
+                                            Colors.white,
+                                          ),
                                           backgroundColor:
                                               (categoryId ?? '') == category.id
-                                              ? const Color(0xff29466a)
+                                              ? context.skin.active(
+                                                  const Color(0xff29466a),
+                                                )
                                               : null,
                                           textStyle: const TextStyle(
                                             fontSize: 12,
@@ -805,7 +813,9 @@ class _TvGuideScreenState extends State<TvGuideScreen> {
                                                   states.contains(
                                                     WidgetState.focused,
                                                   )
-                                                  ? const Color(0xff64b5f6)
+                                                  ? context.skin.tint(
+                                                      0xff64b5f6,
+                                                    )
                                                   : Colors.transparent,
                                               width: 2,
                                             ),
@@ -835,7 +845,7 @@ class _TvGuideScreenState extends State<TvGuideScreen> {
                             width: channelWidth + cellGap,
                             alignment: Alignment.centerLeft,
                             padding: const EdgeInsets.only(left: 12),
-                            color: const Color(0xff29313c),
+                            color: context.skin.raised(0xff29313c),
                             child: const Text(
                               'CHANNEL',
                               style: TextStyle(
@@ -862,11 +872,15 @@ class _TvGuideScreenState extends State<TvGuideScreen> {
                                         padding: const EdgeInsets.only(
                                           left: 10,
                                         ),
-                                        decoration: const BoxDecoration(
-                                          color: Color(0xff29313c),
+                                        decoration: BoxDecoration(
+                                          color: context.skin.raised(
+                                            0xff29313c,
+                                          ),
                                           border: Border(
                                             left: BorderSide(
-                                              color: Color(0xff101419),
+                                              color: context.skin.canvas(
+                                                0xff101419,
+                                              ),
                                               width: 2,
                                             ),
                                           ),
@@ -966,11 +980,20 @@ class _ProgrammeCellState extends State<_ProgrammeCell> {
     return Padding(
       padding: const EdgeInsets.only(right: 3),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
+        duration: context.skin.motion(150),
         curve: Curves.easeOut,
         decoration: BoxDecoration(
-          color: focused ? const Color(0xffe8edf3) : const Color(0xff232a32),
-          borderRadius: BorderRadius.circular(3),
+          boxShadow: context.skin.shadow(focused),
+          color: focused
+              ? context.skin.highlight(const Color(0xffe8edf3))
+              : context.skin.prefs.originalColors
+              ? const Color(0xff232a32)
+              : p.isCurrent(now)
+              ? context.skin.selected
+              : p.end.isBefore(now)
+              ? context.skin.surface
+              : context.skin.elevated,
+          borderRadius: BorderRadius.circular(context.skin.radius(3)),
         ),
         child: Material(
           color: Colors.transparent,
@@ -992,7 +1015,11 @@ class _ProgrammeCellState extends State<_ProgrammeCell> {
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w500,
-                      color: focused ? Colors.black87 : Colors.white,
+                      color: focused
+                          ? (context.skin.prefs.originalColors
+                                ? Colors.black87
+                                : context.skin.onAccent)
+                          : context.skin.text,
                     ),
                   ),
                   const SizedBox(height: 3),
@@ -1002,7 +1029,11 @@ class _ProgrammeCellState extends State<_ProgrammeCell> {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 9,
-                      color: focused ? Colors.black54 : Colors.white54,
+                      color: focused
+                          ? (context.skin.prefs.originalColors
+                                ? Colors.black54
+                                : context.skin.onAccent)
+                          : context.skin.mutedText,
                     ),
                   ),
                   if (p.isCurrent(now)) ...[
@@ -1012,8 +1043,8 @@ class _ProgrammeCellState extends State<_ProgrammeCell> {
                           now.difference(p.start).inMilliseconds /
                           p.end.difference(p.start).inMilliseconds,
                       minHeight: 3,
-                      color: const Color(0xff529cff),
-                      backgroundColor: Colors.white24,
+                      color: context.skin.tint(0xff529cff),
+                      backgroundColor: context.skin.subtleBorder,
                     ),
                   ],
                 ],

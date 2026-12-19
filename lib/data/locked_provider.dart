@@ -4,7 +4,12 @@ import '../application/category_locks.dart';
 
 /// Enforces locks in the API boundary, including search and playback entry points.
 class LockedProvider
-    implements IptvProvider, EpgProvider, CatchUpProvider, StreamLimitProvider {
+    implements
+        IptvProvider,
+        StartupCatalogProvider,
+        EpgProvider,
+        CatchUpProvider,
+        StreamLimitProvider {
   @override
   int? get maxConcurrentStreams => delegate is StreamLimitProvider
       ? (delegate as StreamLimitProvider).maxConcurrentStreams
@@ -38,7 +43,7 @@ class LockedProvider
   Future<List<ContentItem>> getItems(Category category) async {
     await locks.load();
     if (!locks.allowsCategory(category) ||
-        locks.isLocked(category) ||
+        (locks.isLocked(category) && !locks.visitingCategory(category)) ||
         locks.hidden(category)) {
       throw const ProviderException(
         'This category is locked. Enter its password to access it.',
@@ -52,6 +57,20 @@ class LockedProvider
   @override
   Future<List<ContentItem>> getAllItems(ContentType type) async =>
       locks.visibleItems(await delegate.getAllItems(type));
+  @override
+  Future<List<ContentItem>> startupCatalog(
+    ContentType type,
+    Duration budget,
+  ) async {
+    final raw = delegate;
+    if (raw is! StartupCatalogProvider) return getAllItems(type);
+    final rows = await (raw as StartupCatalogProvider).startupCatalog(
+      type,
+      budget,
+    );
+    return locks.visibleItems(rows);
+  }
+
   Future<List<ContentItem>> visibleSavedItems(
     List<ContentItem> items, {
     bool excludeConfiguredLocks = false,
@@ -110,14 +129,18 @@ class LockedProvider
     if (locks.titleHidden(item)) {
       throw const ProviderException('This title is hidden.');
     }
-    if (locks.titleLocked(item)) {
+    if (locks.titleLocked(item) && !locks.visitingItem(item)) {
       throw const ProviderException('This title is PIN protected.');
     }
     if (item.categoryId != null &&
         locks.hidden(Category(item.categoryId!, '', item.type))) {
       throw const ProviderException('This category is hidden.');
     }
-    if (!locks.hasLocks(item.type) && !locks.hasHidden(item.type)) return;
+    if (item.categoryId == null &&
+        !locks.hasLocks(item.type) &&
+        !locks.hasHidden(item.type)) {
+      return;
+    }
     var categoryId = item.categoryId;
     if (categoryId == null) {
       final catalog = await delegate.getAllItems(item.type);
@@ -126,9 +149,12 @@ class LockedProvider
           .firstOrNull
           ?.categoryId;
     }
+    final category = Category(categoryId ?? '', '', item.type);
     if (categoryId == null ||
-        locks.isLocked(Category(categoryId, '', item.type)) ||
-        locks.hidden(Category(categoryId, '', item.type))) {
+        (locks.isLocked(category) &&
+            !locks.visitingCategory(category) &&
+            !locks.visitingItem(item)) ||
+        locks.hidden(category)) {
       throw const ProviderException(
         'This title belongs to a locked category. Unlock the category first.',
       );

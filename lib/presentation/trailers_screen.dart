@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'cinematic_movie_details.dart' show CastCreditCard;
 import '../data/tmdb_cast_service.dart' show MovieCredit;
 import 'reminder_controls.dart';
@@ -18,6 +19,7 @@ import 'shared_artwork_image.dart';
 import 'media_horizontal_rail.dart';
 import 'trailer_screen.dart';
 import 'details_screen.dart';
+import 'title_access.dart';
 import 'smooth_page_route.dart';
 
 class TrailersScreen extends StatefulWidget {
@@ -236,25 +238,25 @@ class TrailersScreenState extends State<TrailersScreen> {
               fit: BoxFit.cover,
             ),
           if (!lite)
-            const DecoratedBox(
+            DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   colors: [
-                    Color(0xff08111c),
-                    Color(0xd908111c),
-                    Color(0x2208111c),
+                    context.skin.canvas(0xff08111c),
+                    context.skin.canvas(0xd908111c),
+                    context.skin.canvas(0x2208111c),
                   ],
                   stops: [0, .45, 1],
                 ),
               ),
             ),
           if (!lite)
-            const DecoratedBox(
+            DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [Colors.transparent, Color(0xff08111c)],
+                  colors: [Colors.transparent, context.skin.canvas(0xff08111c)],
                 ),
               ),
             ),
@@ -269,10 +271,10 @@ class TrailersScreenState extends State<TrailersScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const Text(
+                        Text(
                           'COMING SOON & MOVIE TRAILERS',
                           style: TextStyle(
-                            color: Color(0xff64b5f6),
+                            color: context.skin.accent,
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                           ),
@@ -303,8 +305,8 @@ class TrailersScreenState extends State<TrailersScreen> {
                             ].join(' · '),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white70,
+                            style: TextStyle(
+                              color: context.skin.secondaryText,
                               fontSize: 12,
                             ),
                           ),
@@ -315,8 +317,8 @@ class TrailersScreenState extends State<TrailersScreen> {
                               : 'Watch trailers for upcoming releases, popular movies and films in theaters.',
                           maxLines: lite || height < 260 ? 2 : 3,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white70,
+                          style: TextStyle(
+                            color: context.skin.secondaryText,
                             fontSize: 14,
                             height: 1.35,
                           ),
@@ -409,11 +411,11 @@ class TrailersScreenState extends State<TrailersScreen> {
               child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
             )
           else if (movies.isEmpty)
-            const Padding(
+            Padding(
               padding: EdgeInsets.symmetric(vertical: 16),
               child: Text(
                 'No movies available in this collection.',
-                style: TextStyle(color: Colors.white54),
+                style: TextStyle(color: context.skin.mutedText),
               ),
             )
           else
@@ -449,9 +451,9 @@ class TrailersScreenState extends State<TrailersScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: const Color(0xff08111c),
+    backgroundColor: context.skin.canvas(0xff08111c),
     appBar: AppBar(
-      backgroundColor: const Color(0xff08111c),
+      backgroundColor: context.skin.canvas(0xff08111c),
       leading: IconButton(
         focusNode: back,
         onPressed: widget.onBack ?? () => Navigator.maybePop(context),
@@ -464,7 +466,7 @@ class TrailersScreenState extends State<TrailersScreen> {
           child: Center(
             child: Text(
               '${repo.language} · ${repo.region}',
-              style: const TextStyle(fontSize: 12, color: Colors.white54),
+              style: TextStyle(fontSize: 12, color: context.skin.mutedText),
             ),
           ),
         ),
@@ -493,13 +495,13 @@ class TrailersScreenState extends State<TrailersScreen> {
                             padding: const EdgeInsets.all(12),
                             child: Text(reminderError!),
                           ),
-                        const Padding(
+                        Padding(
                           padding: EdgeInsets.all(20),
                           child: Text(
                             'Movie data: TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.\nReminders are checked when you open or resume the app and when your movie catalog refreshes.',
                             style: TextStyle(
                               fontSize: 11,
-                              color: Colors.white38,
+                              color: context.skin.disabledText,
                             ),
                           ),
                         ),
@@ -536,7 +538,7 @@ class TrailerDiscoveryCard extends StatelessWidget {
         builder: (context) {
           final focused = Focus.of(context).hasFocus;
           return AnimatedScale(
-            scale: focused && !lite ? 1.06 : 1,
+            scale: focused && !lite ? context.skin.zoom(1.06) : 1,
             duration: Duration(milliseconds: lite ? 0 : 170),
             curve: Curves.easeOutCubic,
             child: TextButton(
@@ -548,14 +550,16 @@ class TrailerDiscoveryCard extends StatelessWidget {
               onPressed: onOpen,
               style: TextButton.styleFrom(
                 padding: EdgeInsets.zero,
-                foregroundColor: Colors.white,
-                backgroundColor: const Color(0xff182435),
+                foregroundColor: context.skin.text,
+                backgroundColor: context.skin.panel(0xff182435),
                 elevation: focused && !lite ? 5 : 0,
-                shadowColor: const Color(0x8864b5f6),
+                shadowColor: context.skin.tint(0x8864b5f6),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(context.skin.radius(10)),
                   side: BorderSide(
-                    color: focused ? const Color(0xff64b5f6) : Colors.white12,
+                    color: focused
+                        ? context.skin.accent
+                        : context.skin.ink(Colors.white12),
                     width: focused ? 2 : 1,
                   ),
                 ),
@@ -570,11 +574,11 @@ class TrailerDiscoveryCard extends StatelessWidget {
                           top: Radius.circular(9),
                         ),
                         child: movie.card == null
-                            ? const ColoredBox(
-                                color: Color(0xff1c2b3d),
+                            ? ColoredBox(
+                                color: context.skin.panel(0xff1c2b3d),
                                 child: Icon(
                                   Icons.movie_outlined,
-                                  color: Colors.white38,
+                                  color: context.skin.disabledText,
                                 ),
                               )
                             : SharedArtworkImage(
@@ -602,9 +606,9 @@ class TrailerDiscoveryCard extends StatelessWidget {
                       movie.dateLabel,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
-                        color: Colors.white60,
+                        color: context.skin.ink(Colors.white60),
                       ),
                     ),
                   ),
@@ -742,16 +746,16 @@ class _TrailerMovieDetailsScreenState extends State<TrailerMovieDetailsScreen> {
     final lite = BrowsingModeSettings.instance.lite;
     final size = MediaQuery.sizeOf(context);
     final scale = (size.width / 1920).clamp(.62, 1.0);
-    final buttonStyle = reminderButtonStyle().copyWith(
+    final buttonStyle = reminderButtonStyle(context).copyWith(
       textStyle: WidgetStatePropertyAll(
         TextStyle(fontSize: 19 * scale, fontWeight: FontWeight.w500),
       ),
-      overlayColor: const WidgetStatePropertyAll(Color(0x66529cff)),
+      overlayColor: WidgetStatePropertyAll(context.skin.tint(0x66529cff)),
     );
     return Scaffold(
-      backgroundColor: const Color(0xff090b10),
+      backgroundColor: context.skin.canvas(0xff090b10),
       body: DefaultTextStyle.merge(
-        style: const TextStyle(fontFamily: 'Roboto', color: Colors.white),
+        style: TextStyle(fontFamily: 'Roboto', color: context.skin.text),
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -769,27 +773,30 @@ class _TrailerMovieDetailsScreenState extends State<TrailerMovieDetailsScreen> {
                 ),
               ),
             if (!lite) ...[
-              const Positioned.fill(
+              Positioned.fill(
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       colors: [
-                        Color(0xff090b10),
-                        Color(0xf0090b10),
-                        Color(0x33090b10),
+                        context.skin.canvas(0xff090b10),
+                        context.skin.canvas(0xf0090b10),
+                        context.skin.canvas(0x33090b10),
                       ],
                       stops: [0, .36, 1],
                     ),
                   ),
                 ),
               ),
-              const Positioned.fill(
+              Positioned.fill(
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
-                      colors: [Colors.transparent, Color(0xff090b10)],
+                      colors: [
+                        Colors.transparent,
+                        context.skin.canvas(0xff090b10),
+                      ],
                       stops: [.3, .94],
                     ),
                   ),
@@ -837,7 +844,7 @@ class _TrailerMovieDetailsScreenState extends State<TrailerMovieDetailsScreen> {
                           ].join(' \u00b7 '),
                           style: TextStyle(
                             fontSize: 16.5 * scale,
-                            color: const Color(0xffb7bcc6),
+                            color: context.skin.dim(0xffb7bcc6),
                           ),
                         ),
                         if (movie.rating > 0)
@@ -862,7 +869,7 @@ class _TrailerMovieDetailsScreenState extends State<TrailerMovieDetailsScreen> {
                           style: TextStyle(
                             fontSize: 20 * scale,
                             height: 1.4,
-                            color: const Color(0xffb7bcc6),
+                            color: context.skin.dim(0xffb7bcc6),
                           ),
                         ),
                         const SizedBox(height: 18),
@@ -902,15 +909,21 @@ class _TrailerMovieDetailsScreenState extends State<TrailerMovieDetailsScreen> {
                             focusNode: actionFocus,
                             autofocus: true,
                             style: FilledButton.styleFrom(
-                              backgroundColor: Colors.white,
-                              foregroundColor: Colors.black,
+                              backgroundColor: context.skin.highlight(
+                                Colors.white,
+                              ),
+                              foregroundColor: context.skin.foreground(
+                                Colors.black,
+                              ),
                               minimumSize: const Size(0, 42),
                               textStyle: TextStyle(
                                 fontSize: 19 * scale,
                                 fontWeight: FontWeight.w500,
                               ),
                               shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(7),
+                                borderRadius: BorderRadius.circular(
+                                  context.skin.radius(7),
+                                ),
                               ),
                             ),
                             onPressed: () => openInAppTrailer(
@@ -980,9 +993,9 @@ class _TrailerMovieDetailsScreenState extends State<TrailerMovieDetailsScreen> {
                           : error != null
                           ? 'Cast could not be loaded. Retry movie details above.'
                           : 'Cast information is not available yet.',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
-                        color: Colors.white60,
+                        color: context.skin.ink(Colors.white60),
                       ),
                     )
                   else if (lite)
@@ -1036,9 +1049,12 @@ class _TrailerMovieDetailsScreenState extends State<TrailerMovieDetailsScreen> {
                       child: Text('$matchError Retry'),
                     )
                   else if (matches!.isEmpty)
-                    const Text(
+                    Text(
                       "No confirmed match found in this profile's IPTV catalog.",
-                      style: TextStyle(fontSize: 12, color: Colors.white54),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: context.skin.mutedText,
+                      ),
                     )
                   else ...[
                     Text(
@@ -1070,11 +1086,17 @@ class _TrailerMovieDetailsScreenState extends State<TrailerMovieDetailsScreen> {
                               style:
                                   TextButton.styleFrom(
                                     shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(8),
+                                      borderRadius: BorderRadius.circular(
+                                        context.skin.radius(8),
+                                      ),
                                     ),
                                     padding: const EdgeInsets.all(6),
-                                    foregroundColor: Colors.white,
-                                    backgroundColor: const Color(0xaa262d37),
+                                    foregroundColor: context.skin.ink(
+                                      Colors.white,
+                                    ),
+                                    backgroundColor: context.skin.raised(
+                                      0xaa262d37,
+                                    ),
                                   ).copyWith(
                                     backgroundColor:
                                         WidgetStateProperty.resolveWith(
@@ -1082,28 +1104,34 @@ class _TrailerMovieDetailsScreenState extends State<TrailerMovieDetailsScreen> {
                                               states.contains(
                                                 WidgetState.focused,
                                               )
-                                              ? const Color(0xff354962)
-                                              : const Color(0xaa262d37),
+                                              ? context.skin.active(
+                                                  const Color(0xff354962),
+                                                )
+                                              : context.skin.raised(0xaa262d37),
                                         ),
-                                    foregroundColor:
-                                        const WidgetStatePropertyAll(
-                                          Colors.white,
-                                        ),
+                                    foregroundColor: WidgetStatePropertyAll(
+                                      context.skin.text,
+                                    ),
                                     side: WidgetStateProperty.resolveWith(
                                       (states) => BorderSide(
                                         color:
                                             states.contains(WidgetState.focused)
-                                            ? const Color(0xff64b5f6)
+                                            ? context.skin.accent
                                             : Colors.transparent,
                                         width: 2,
                                       ),
                                     ),
                                   ),
-                              onPressed: () => Navigator.of(context).push(
-                                SmoothPageRoute<void>(
-                                  builder: (_) => DetailsScreen(
-                                    provider: widget.provider,
-                                    item: item,
+                              onPressed: () => withTitleAccess(
+                                context,
+                                widget.provider,
+                                item,
+                                () => Navigator.of(context).push(
+                                  SmoothPageRoute<void>(
+                                    builder: (_) => DetailsScreen(
+                                      provider: widget.provider,
+                                      item: item,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -1112,7 +1140,9 @@ class _TrailerMovieDetailsScreenState extends State<TrailerMovieDetailsScreen> {
                                 children: [
                                   Expanded(
                                     child: ClipRRect(
-                                      borderRadius: BorderRadius.circular(6),
+                                      borderRadius: BorderRadius.circular(
+                                        context.skin.radius(6),
+                                      ),
                                       child: !lite && item.artwork != null
                                           ? SharedArtworkImage(
                                               imageUrl: item.artwork.toString(),
@@ -1122,8 +1152,10 @@ class _TrailerMovieDetailsScreenState extends State<TrailerMovieDetailsScreen> {
                                                     Icons.movie_outlined,
                                                   ),
                                             )
-                                          : const ColoredBox(
-                                              color: Color(0xff101722),
+                                          : ColoredBox(
+                                              color: context.skin.canvas(
+                                                0xff101722,
+                                              ),
                                               child: Icon(Icons.movie_outlined),
                                             ),
                                     ),
@@ -1238,7 +1270,7 @@ class _TrailerCollectionScreenState extends State<TrailerCollectionScreen> {
   Widget build(BuildContext context) {
     final lite = BrowsingModeSettings.instance.lite;
     return Scaffold(
-      backgroundColor: const Color(0xff08111c),
+      backgroundColor: context.skin.canvas(0xff08111c),
       appBar: AppBar(title: Text(widget.collection.label)),
       body: Column(
         children: [

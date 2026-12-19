@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import '../data/artwork_repository.dart';
 import 'shared_artwork_image.dart';
 import 'package:flutter/material.dart';
@@ -32,9 +33,11 @@ class _EpisodeArtworkState extends State<EpisodeArtwork> {
     }
   }
 
-  Widget placeholder() => const ColoredBox(
-    color: Color(0xff151d28),
-    child: Center(child: Icon(Icons.tv, color: Colors.white38)),
+  Widget placeholder() => Builder(
+    builder: (context) => ColoredBox(
+      color: context.skin.panel(0xff151d28),
+      child: Center(child: Icon(Icons.tv, color: context.skin.disabledText)),
+    ),
   );
   Widget image(Uri uri, Widget Function() error) => SharedArtworkImage(
     kind: ArtworkKind.episode,

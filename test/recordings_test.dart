@@ -1,6 +1,9 @@
 import 'dart:io';
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:iptv_flutter/presentation/player_settings_drawer.dart';
+import 'package:iptv_flutter/presentation/vod_player_controls.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:iptv_flutter/data/video_recordings.dart';
@@ -40,6 +43,8 @@ class FileEngine extends FakeEngine implements VideoRecordingEngine {
 class UiRecordingStore extends VideoRecordings {
   final Directory root;
   UiRecordingStore(this.root) : super('record-ui');
+  @override
+  Future<File?> libraryFile() async => null;
   @override
   Future<void> load() async {}
   @override
@@ -101,90 +106,39 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.widget<Slider>(find.byType(Slider)).onChanged, isNotNull);
-      expect(
-        tester
-            .widget<PopupMenuButton<double>>(
-              find.byType(PopupMenuButton<double>),
-            )
-            .enabled,
-        isTrue,
-      );
       expect(find.byTooltip('Recordings'), findsNothing);
-      await tester.runAsync(() async {
-        await (tester
-                .widget<IconButton>(
-                  find.byWidgetPredicate(
-                    (widget) =>
-                        widget is IconButton && widget.tooltip == 'Record',
-                  ),
-                )
-                .onPressed
-            as Future<void> Function())();
-        await Future<void>.delayed(const Duration(milliseconds: 200));
-      });
-      await tester.pumpAndSettle();
+      Future<void> toggle(bool recording) async {
+        await tester.tap(find.text('More'));
+        await tester.pumpAndSettle();
+        final drawer = tester.widget<PlayerSettingsDrawer>(
+          find.byType(PlayerSettingsDrawer),
+        );
+        expect(drawer.recording, recording);
+        expect(drawer.allowSpeed, !recording);
+        await tester.runAsync(() => drawer.onRecord!());
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+      }
+
+      await toggle(false);
       expect(find.text('Recording in progress'), findsOneWidget);
       expect(tester.widget<Slider>(find.byType(Slider)).onChanged, isNull);
       expect(
         tester
-            .widget<PopupMenuButton<double>>(
-              find.byType(PopupMenuButton<double>),
-            )
-            .enabled,
+            .widget<VodPlayerControls>(find.byType(VodPlayerControls))
+            .seekEnabled,
         isFalse,
       );
-      expect(
-        tester
-            .widget<PopupMenuButton<int>>(find.byType(PopupMenuButton<int>))
-            .enabled,
-        isFalse,
-      );
-      for (final direction in ['Rewind', 'Forward']) {
-        expect(
-          tester
-              .widget<IconButton>(
-                find.byWidgetPredicate(
-                  (widget) =>
-                      widget is IconButton &&
-                      (widget.tooltip ?? '').startsWith(direction),
-                ),
-              )
-              .onPressed,
-          isNull,
-        );
-      }
-
-      await tester.runAsync(() async {
-        await (tester
-                .widget<IconButton>(
-                  find.byWidgetPredicate(
-                    (widget) =>
-                        widget is IconButton &&
-                        widget.tooltip == 'Stop recording',
-                  ),
-                )
-                .onPressed
-            as Future<void> Function())();
-        await Future<void>.delayed(const Duration(milliseconds: 200));
-      });
-      await tester.pumpAndSettle();
+      await toggle(true);
       expect(find.text('Recording saved.'), findsOneWidget);
       expect(tester.widget<Slider>(find.byType(Slider)).onChanged, isNotNull);
       expect(
         tester
-            .widget<PopupMenuButton<double>>(
-              find.byType(PopupMenuButton<double>),
-            )
-            .enabled,
+            .widget<VodPlayerControls>(find.byType(VodPlayerControls))
+            .seekEnabled,
         isTrue,
       );
-      expect(
-        tester
-            .widget<PopupMenuButton<int>>(find.byType(PopupMenuButton<int>))
-            .enabled,
-        isTrue,
-      );
-
       expect(find.text('Recording in progress'), findsNothing);
       expect(store.entries, hasLength(1));
       ScaffoldMessenger.of(

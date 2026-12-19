@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'package:flutter/material.dart';
 import '../playback/video_display.dart';
 
@@ -75,11 +76,11 @@ class _PlayerSettingsDrawerState extends State<PlayerSettingsDrawer> {
         Expanded(
           child: Text(
             title,
-            style: const TextStyle(
+            style: TextStyle(
               fontFamily: 'Roboto',
               fontSize: 15,
               fontWeight: FontWeight.w600,
-              color: Colors.white,
+              color: context.skin.text,
             ),
           ),
         ),
@@ -87,7 +88,7 @@ class _PlayerSettingsDrawerState extends State<PlayerSettingsDrawer> {
         if (id != 'autoplay')
           Text(
             value,
-            style: const TextStyle(fontSize: 12, color: Color(0xffadb9c8)),
+            style: TextStyle(fontSize: 12, color: context.skin.dim(0xffadb9c8)),
           ),
       ],
     );
@@ -97,8 +98,8 @@ class _PlayerSettingsDrawerState extends State<PlayerSettingsDrawer> {
         key: ValueKey('settings-card-$id'),
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: const Color(0xff27313e),
-          borderRadius: BorderRadius.circular(14),
+          color: context.skin.raised(0xff27313e),
+          borderRadius: BorderRadius.circular(context.skin.radius(14)),
         ),
         child: id == 'autoplay'
             ? Row(
@@ -109,18 +110,18 @@ class _PlayerSettingsDrawerState extends State<PlayerSettingsDrawer> {
                       children: [
                         Text(
                           title,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w600,
-                            color: Colors.white,
+                            color: context.skin.text,
                           ),
                         ),
                         const SizedBox(height: 6),
                         Text(
                           value,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
-                            color: Color(0xffadb9c8),
+                            color: context.skin.dim(0xffadb9c8),
                           ),
                         ),
                       ],
@@ -185,23 +186,30 @@ class _PlayerSettingsDrawerState extends State<PlayerSettingsDrawer> {
       shape: const WidgetStatePropertyAll(StadiumBorder()),
       backgroundColor: WidgetStateProperty.resolveWith(
         (states) => states.contains(WidgetState.focused)
-            ? const Color(0xff34465f)
+            ? context.skin.active(const Color(0xff34465f))
             : selected
-            ? (light ? const Color(0xffeeeeee) : const Color(0xff202020))
+            ? context.skin.highlight(
+                light ? const Color(0xffeeeeee) : const Color(0xff202020),
+              )
             : Colors.transparent,
       ),
       foregroundColor: WidgetStateProperty.resolveWith(
-        (states) => selected && light && !states.contains(WidgetState.focused)
+        (states) =>
+            selected &&
+                !context.skin.prefs.originalColors &&
+                !states.contains(WidgetState.focused)
+            ? context.skin.onAccent
+            : selected && light && !states.contains(WidgetState.focused)
             ? Colors.black
-            : const Color(0xffc0c5cd),
+            : context.skin.dim(0xffc0c5cd),
       ),
       side: WidgetStateProperty.resolveWith(
         (states) => BorderSide(
           width: states.contains(WidgetState.focused) ? 2 : 1,
           color: states.contains(WidgetState.focused)
-              ? const Color(0xff64b5f6)
+              ? context.skin.accent
               : light || autofocus
-              ? Colors.white24
+              ? context.skin.subtleBorder
               : Colors.transparent,
         ),
       ),
@@ -282,7 +290,13 @@ class _PlayerSettingsDrawerState extends State<PlayerSettingsDrawer> {
       if (error != null)
         Text(
           error!,
-          style: const TextStyle(color: Color(0xffffb4ab), fontSize: 12),
+          style: TextStyle(
+            color: context.skin.base(
+              const Color(0xffffb4ab),
+              context.skin.error,
+            ),
+            fontSize: 12,
+          ),
         ),
     ],
   );

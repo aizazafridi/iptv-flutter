@@ -373,21 +373,21 @@ class MediaKitEngine
       children: [
         ValueListenableBuilder<VideoDisplay>(
           valueListenable: _display,
-          builder: (_, display, _) => ClipRect(
-            child: FractionalTranslation(
-              translation: display.pan,
-              child: Transform.scale(
-                scale: display.zoom,
-                child: Video(
-                  controller: _controller,
-                  controls: NoVideoControls,
-                  fit: display.fit,
-                  aspectRatio: display.aspectRatio,
-                  subtitleViewConfiguration: const SubtitleViewConfiguration(
-                    visible: false,
-                  ),
-                ),
-              ),
+          child: Video(
+            controller: _controller,
+            controls: NoVideoControls,
+            fit: BoxFit.fill,
+            subtitleViewConfiguration: const SubtitleViewConfiguration(
+              visible: false,
+            ),
+          ),
+          builder: (_, display, video) => ValueListenableBuilder<Rect?>(
+            valueListenable: _controller.rect,
+            child: video,
+            builder: (_, rect, child) => VideoViewport(
+              display: display,
+              videoSize: rect?.size,
+              child: child!,
             ),
           ),
         ),

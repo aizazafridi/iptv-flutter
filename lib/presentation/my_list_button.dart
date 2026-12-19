@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'package:flutter/material.dart';
 import '../application/my_list.dart';
 import 'live_favourite_dialogs.dart';
@@ -91,7 +92,7 @@ class _MyListButtonState extends State<MyListButton> {
             style: widget.style,
             icon: Icon(
               list.contains(widget.item) ? Icons.check : Icons.add,
-              color: Colors.white,
+              color: context.skin.text,
               size: 20,
             ),
             label: const Text('My List'),
@@ -102,28 +103,29 @@ class _MyListButtonState extends State<MyListButton> {
                 ? 'Remove from My list'
                 : 'Add to My list',
             onPressed: toggle,
-            style: myListControlStyle(compact: widget.compact),
+            style: myListControlStyle(context, compact: widget.compact),
             icon: Icon(
               list.contains(widget.item) ? Icons.check : Icons.add,
-              color: Colors.white,
+              color: context.skin.text,
             ),
           ),
   );
 }
 
 /// Shared circular outline and remote-focus treatment for detail actions.
-ButtonStyle myListControlStyle({bool compact = false}) => ButtonStyle(
-  minimumSize: compact ? const WidgetStatePropertyAll(Size(32, 32)) : null,
-  padding: compact ? const WidgetStatePropertyAll(EdgeInsets.all(4)) : null,
-  iconSize: compact ? const WidgetStatePropertyAll(18) : null,
-  tapTargetSize: compact ? MaterialTapTargetSize.shrinkWrap : null,
-  shape: const WidgetStatePropertyAll(CircleBorder()),
-  backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
-  foregroundColor: const WidgetStatePropertyAll(Colors.white),
-  overlayColor: const WidgetStatePropertyAll(Colors.white12),
-  side: WidgetStateProperty.resolveWith(
-    (states) => states.contains(WidgetState.focused)
-        ? const BorderSide(color: Colors.white, width: 2)
-        : const BorderSide(color: Colors.white54, width: 1.5),
-  ),
-);
+ButtonStyle myListControlStyle(BuildContext context, {bool compact = false}) =>
+    ButtonStyle(
+      minimumSize: compact ? const WidgetStatePropertyAll(Size(32, 32)) : null,
+      padding: compact ? const WidgetStatePropertyAll(EdgeInsets.all(4)) : null,
+      iconSize: compact ? const WidgetStatePropertyAll(18) : null,
+      tapTargetSize: compact ? MaterialTapTargetSize.shrinkWrap : null,
+      shape: const WidgetStatePropertyAll(CircleBorder()),
+      backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
+      foregroundColor: WidgetStatePropertyAll(context.skin.text),
+      overlayColor: WidgetStatePropertyAll(context.skin.ink(Colors.white12)),
+      side: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.focused)
+            ? BorderSide(color: context.skin.text, width: 2)
+            : BorderSide(color: context.skin.mutedText, width: 1.5),
+      ),
+    );

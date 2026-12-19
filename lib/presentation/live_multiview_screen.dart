@@ -1,9 +1,9 @@
+import 'stremora_theme.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../application/browsing_mode.dart';
 import '../application/radio_playback_service.dart';
-import '../application/category_locks.dart';
 import '../application/multiview_controller.dart';
 import '../application/watch_history.dart';
 import '../data/artwork_repository.dart';
@@ -16,7 +16,6 @@ import '../playback/media_kit_engine.dart';
 import '../playback/multiview_platform.dart';
 import 'live_channel_browser.dart';
 import 'title_access.dart';
-import 'lock_password_dialog.dart';
 
 class MultiViewResult {
   final ContentItem? channel;
@@ -46,7 +45,7 @@ class LiveMultiviewScreen extends StatefulWidget {
 
 class _LiveMultiviewScreenState extends State<LiveMultiviewScreen>
     with WidgetsBindingObserver {
-  static const blue = Color(0xff64b5f6);
+  Color get blue => context.skin.accent;
   late final controller = MultiViewController(
     createEngine: widget.engineFactory ?? () => MediaKitEngine(multiview: true),
     resolve: widget.resolveChannel,
@@ -266,7 +265,7 @@ class _LiveMultiviewScreenState extends State<LiveMultiviewScreen>
       builder: (drawerContext) => Dialog(
         alignment: Alignment.centerLeft,
         insetPadding: EdgeInsets.zero,
-        backgroundColor: const Color(0xff121b29),
+        backgroundColor: context.skin.panel(0xff121b29),
         shape: const RoundedRectangleBorder(),
         child: SizedBox(
           key: const ValueKey('multiview-channel-drawer'),
@@ -292,9 +291,9 @@ class _LiveMultiviewScreenState extends State<LiveMultiviewScreen>
                           ),
                           Text(
                             'Select a channel for Screen ${index + 1}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
-                              color: Color(0xffaab8c9),
+                              color: context.skin.dim(0xffaab8c9),
                             ),
                           ),
                         ],
@@ -318,34 +317,17 @@ class _LiveMultiviewScreenState extends State<LiveMultiviewScreen>
                   selection: selections[panel.id],
                   onSelect: (channel) async {
                     final provider = widget.provider;
-                    if (provider != null) {
-                      if (!await requestTitleAccess(
+                    final close = provider == null
+                        ? null
+                        : await requestTitleAccess(
                             drawerContext,
                             provider,
                             channel,
-                          ) ||
-                          !drawerContext.mounted) {
-                        return false;
-                      }
-                      final locks = CategoryLocks.forProvider(provider);
-                      await locks.load();
-                      if (!drawerContext.mounted) return false;
-                      final category = Category(
-                        channel.categoryId ?? '',
-                        '',
-                        ContentType.live,
-                      );
-                      if (locks.isLocked(category)) {
-                        final pin = await showDialog<String>(
-                          context: drawerContext,
-                          builder: (_) => LockPasswordDialog(locks: locks),
-                        );
-                        if (!drawerContext.mounted ||
-                            pin == null ||
-                            !locks.unlock(category, pin)) {
-                          return false;
-                        }
-                      }
+                          );
+                    if (!drawerContext.mounted ||
+                        (provider != null && close == null)) {
+                      close?.call();
+                      return false;
                     }
                     // Close immediately; native initialization only affects the target.
                     Navigator.pop(drawerContext);
@@ -355,7 +337,7 @@ class _LiveMultiviewScreenState extends State<LiveMultiviewScreen>
                         if (index == preferredAudio) {
                           await controller.listenTo(index);
                         }
-                      }),
+                      }).whenComplete(() => close?.call()),
                     );
                     return true;
                   },
@@ -466,7 +448,7 @@ class _LiveMultiviewScreenState extends State<LiveMultiviewScreen>
                   Text('$count Screens'),
                   if (count == controller.count) ...[
                     const Spacer(),
-                    const Icon(Icons.check, color: blue),
+                    Icon(Icons.check, color: blue),
                   ],
                 ],
               ),
@@ -717,10 +699,10 @@ class _LiveMultiviewScreenState extends State<LiveMultiviewScreen>
           onFocusChange: (_) => reveal(),
           onPressed: closing ? null : action,
           style: TextButton.styleFrom(
-            foregroundColor: Colors.white,
+            foregroundColor: context.skin.text,
             backgroundColor: selected
-                ? const Color(0xff288df0)
-                : const Color(0xff121b29),
+                ? context.skin.tint(0xff288df0)
+                : context.skin.panel(0xff121b29),
             padding: EdgeInsets.symmetric(
               horizontal: header ? 12 : 16,
               vertical: 14,
@@ -728,7 +710,9 @@ class _LiveMultiviewScreenState extends State<LiveMultiviewScreen>
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(lite ? 6 : 28),
               side: BorderSide(
-                color: node.hasFocus ? blue : const Color(0xff344354),
+                color: node.hasFocus
+                    ? blue
+                    : context.skin.active(const Color(0xff344354)),
                 width: node.hasFocus ? 2 : 1,
               ),
             ),
@@ -762,12 +746,12 @@ class _LiveMultiviewScreenState extends State<LiveMultiviewScreen>
           duration: Duration(milliseconds: lite ? 0 : 160),
           key: ValueKey('multiview-panel-$index'),
           decoration: BoxDecoration(
-            color: const Color(0xff121b29),
+            color: context.skin.panel(0xff121b29),
             borderRadius: BorderRadius.circular(lite ? 4 : 14),
             border: Border.all(
               color: focus.hasFocus || swapFrom == index
                   ? blue
-                  : const Color(0xff344354),
+                  : context.skin.active(const Color(0xff344354)),
               width: 2,
             ),
           ),
@@ -785,22 +769,18 @@ class _LiveMultiviewScreenState extends State<LiveMultiviewScreen>
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(
-                          Icons.add_circle_outline,
-                          size: 36,
-                          color: blue,
-                        ),
+                        Icon(Icons.add_circle_outline, size: 36, color: blue),
                         const SizedBox(height: 8),
                         const Text(
                           'Add a Channel',
                           style: TextStyle(fontSize: 19),
                         ),
                         const SizedBox(height: 6),
-                        const Text(
+                        Text(
                           'Choose a live channel to watch here.',
                           style: TextStyle(
                             fontSize: 12,
-                            color: Color(0xffaab8c9),
+                            color: context.skin.dim(0xffaab8c9),
                           ),
                         ),
                       ],
@@ -994,7 +974,7 @@ class _LiveMultiviewScreenState extends State<LiveMultiviewScreen>
         },
       },
       child: Scaffold(
-        backgroundColor: const Color(0xff0d121b),
+        backgroundColor: context.skin.canvas(0xff0d121b),
         body: SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
@@ -1010,7 +990,7 @@ class _LiveMultiviewScreenState extends State<LiveMultiviewScreen>
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             if (!compact) ...[
-                              const Text(
+                              Text(
                                 'Streamora',
                                 style: TextStyle(
                                   color: blue,
@@ -1020,7 +1000,7 @@ class _LiveMultiviewScreenState extends State<LiveMultiviewScreen>
                               ),
                               const SizedBox(width: 32),
                             ],
-                            const Icon(Icons.grid_view, color: blue, size: 27),
+                            Icon(Icons.grid_view, color: blue, size: 27),
                             const SizedBox(width: 10),
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1032,11 +1012,11 @@ class _LiveMultiviewScreenState extends State<LiveMultiviewScreen>
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
-                                const Text(
+                                Text(
                                   'Watch up to 4 channels at the same time',
                                   style: TextStyle(
                                     fontSize: 12,
-                                    color: Color(0xffaab8c9),
+                                    color: context.skin.dim(0xffaab8c9),
                                   ),
                                 ),
                               ],
@@ -1113,7 +1093,7 @@ class _LiveMultiviewScreenState extends State<LiveMultiviewScreen>
                     ],
                   ),
                 if (swapFrom != null)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.only(bottom: 8),
                     child: Text(
                       'Select the screen to swap with. Back cancels.',

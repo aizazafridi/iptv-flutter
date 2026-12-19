@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'package:flutter/material.dart';
 
 /// Long fallback titles keep both lines inside fixed logo slots.
@@ -25,7 +26,7 @@ class DetailsTitle extends StatelessWidget {
             fontSize: fontSize,
             height: 1.2,
             fontWeight: weight,
-            color: Colors.white,
+            color: context.skin.text,
           ),
         ),
       );

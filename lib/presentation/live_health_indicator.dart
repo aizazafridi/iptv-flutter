@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 
@@ -60,10 +61,10 @@ class _LiveHealthIndicatorState extends State<LiveHealthIndicator> {
         ? 'Checking'
         : 'Good';
     final color = label == 'Good'
-        ? Colors.greenAccent
+        ? context.skin.base(Colors.greenAccent, context.skin.success)
         : label == 'Reconnecting'
-        ? Colors.redAccent
-        : Colors.amber;
+        ? context.skin.live
+        : context.skin.base(Colors.amber, context.skin.warning);
     return Tooltip(
       message:
           'Channel health: $label. Based on playback progress and buffering.',

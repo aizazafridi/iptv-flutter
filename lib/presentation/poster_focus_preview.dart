@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import '../data/artwork_repository.dart';
 import 'shared_artwork_image.dart';
 import 'dart:async';
@@ -312,12 +313,12 @@ class _PosterPreviewState extends State<_PosterPreview>
     with SingleTickerProviderStateMixin {
   late final animation = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 200),
+    duration: context.skin.motion(200),
   );
   @override
-  void initState() {
-    super.initState();
-    animation.forward();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (animation.status == AnimationStatus.dismissed) animation.forward();
   }
 
   @override
@@ -384,7 +385,10 @@ class _PosterPreviewState extends State<_PosterPreview>
                 ].join(' \u00b7 '),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12, color: Color(0xffb7bcc6)),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: context.skin.dim(0xffb7bcc6),
+                ),
               ),
             if (a.widget.wide && details != null) ...[
               const SizedBox(height: 6),
@@ -396,10 +400,10 @@ class _PosterPreviewState extends State<_PosterPreview>
                   ].join(' - '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
                     height: 1.1,
-                    color: Color(0xffb7bcc6),
+                    color: context.skin.dim(0xffb7bcc6),
                   ),
                 ),
               const SizedBox(height: 6),
@@ -407,10 +411,10 @@ class _PosterPreviewState extends State<_PosterPreview>
                 details.synopsis,
                 maxLines: a.widget.showActions ? 2 : 4,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 11,
                   height: 1.2,
-                  color: Colors.white,
+                  color: context.skin.text,
                 ),
               ),
             ],
@@ -426,7 +430,7 @@ class _PosterPreviewState extends State<_PosterPreview>
                         onPressed: a.widget.onPlay,
                         style: TextButton.styleFrom(
                           padding: EdgeInsets.zero,
-                          foregroundColor: Colors.white,
+                          foregroundColor: context.skin.text,
                         ),
                         child: Text(
                           a.widget.resume ? 'Resume' : 'Play',
@@ -441,7 +445,7 @@ class _PosterPreviewState extends State<_PosterPreview>
                         onPressed: a.widget.onDetails,
                         style: TextButton.styleFrom(
                           padding: EdgeInsets.zero,
-                          foregroundColor: Colors.white,
+                          foregroundColor: context.skin.text,
                         ),
                         child: const Text(
                           'Details',
@@ -483,18 +487,21 @@ class _PosterPreviewState extends State<_PosterPreview>
                 item.name,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 14,
                   height: 1.1,
                   fontWeight: FontWeight.w600,
-                  color: Colors.white,
+                  color: context.skin.text,
                 ),
               ),
             ),
             if (item.type != ContentType.movies && item.releaseYear != null)
               Text(
                 '${item.releaseYear}',
-                style: const TextStyle(fontSize: 12, color: Color(0xffb7bcc6)),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: context.skin.dim(0xffb7bcc6),
+                ),
               ),
           ],
         ),
@@ -513,12 +520,12 @@ class _PosterPreviewState extends State<_PosterPreview>
             width: width,
             child: Material(
               key: const ValueKey('floating-poster-preview'),
-              color: const Color(0xff1b222d),
+              color: context.skin.panel(0xff1b222d),
               elevation: 8,
               shadowColor: Colors.black54,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(9),
-                side: const BorderSide(color: Color(0xff64b5f6), width: 2),
+                borderRadius: BorderRadius.circular(context.skin.radius(9)),
+                side: BorderSide(color: context.skin.accent, width: 2),
               ),
               clipBehavior: Clip.antiAlias,
               child: FocusScope(

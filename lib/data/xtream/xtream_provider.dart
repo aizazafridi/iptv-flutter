@@ -1,3 +1,4 @@
+import '../../application/recent_items.dart';
 import 'dart:convert';
 import '../../domain/iptv_provider.dart';
 import '../../domain/models.dart';
@@ -16,7 +17,7 @@ class XtreamProvider
   @override
   Set<ContentType> get supportedTypes => ContentType.values.toSet();
 
-  Map<String, dynamic> _map(dynamic value) {
+  static Map<String, dynamic> _map(dynamic value) {
     if (value is! Map<String, dynamic>) {
       throw const ProviderException(
         'The server returned an unexpected response.',
@@ -25,7 +26,7 @@ class XtreamProvider
     return value;
   }
 
-  List<dynamic> _list(dynamic value) {
+  static List<dynamic> _list(dynamic value) {
     if (value is! List) {
       throw const ProviderException(
         'The server returned an invalid content list.',
@@ -34,8 +35,8 @@ class XtreamProvider
     return value;
   }
 
-  String _text(dynamic value) => value?.toString() ?? '';
-  String _required(Map<String, dynamic> data, String field) {
+  static String _text(dynamic value) => value?.toString() ?? '';
+  static String _required(Map<String, dynamic> data, String field) {
     final value = _text(data[field]);
     if (value.isEmpty) {
       throw const ProviderException(
@@ -45,7 +46,7 @@ class XtreamProvider
     return value;
   }
 
-  Uri? _image(dynamic value) {
+  static Uri? _image(dynamic value) {
     final uri = Uri.tryParse(_text(value));
     return uri != null &&
             ['http', 'https'].contains(uri.scheme) &&
@@ -54,7 +55,7 @@ class XtreamProvider
         : null;
   }
 
-  double? _rating(dynamic value) {
+  static double? _rating(dynamic value) {
     final number = double.tryParse(_text(value));
     return number != null && number.isFinite && number >= 0 && number <= 10
         ? number
@@ -63,7 +64,7 @@ class XtreamProvider
 
   int _number(dynamic value) => int.tryParse(_text(value)) ?? 0;
 
-  DateTime? _addedDate(Map row) {
+  static DateTime? _addedDate(Map row) {
     for (final field in ['added', 'added_at', 'date_added']) {
       final value = row[field];
       if (value == null) continue;
@@ -82,7 +83,7 @@ class XtreamProvider
     return null;
   }
 
-  DateTime? _timestamp(dynamic value) {
+  static DateTime? _timestamp(dynamic value) {
     final seconds = int.tryParse(_text(value));
     if (seconds == null || seconds <= 0 || seconds >= 8640000000000) {
       return null;
@@ -160,43 +161,168 @@ class XtreamProvider
   @override
   Future<List<ContentItem>> getAllItems(ContentType type) => _getItems(type);
 
+  Future<List<ContentItem>> startupCatalog(ContentType type, Duration budget) =>
+      _getItems(type, startupBudget: budget);
+
+  Future<List<ContentItem>> recentFeed(
+    ContentType type,
+    Duration budget,
+    RecentVisibility visibility,
+  ) async {
+    final (List<ContentItem> items, Map<String, Uri> sources) = await client
+        .startupFeed(
+          type == ContentType.movies ? 'get_vod_streams' : 'get_series',
+          _recentMapper(type, visibility),
+          budget,
+          batches: true,
+        );
+    for (final item in items) {
+      final key = '${type.name}:${item.id}';
+      final direct = sources[item.id];
+      if (direct == null) {
+        _directSources.remove(key);
+      } else {
+        _directSources[key] = direct;
+      }
+    }
+    return items;
+  }
+
+  static dynamic Function(dynamic) _recentMapper(
+    ContentType type,
+    RecentVisibility visibility,
+  ) =>
+      (data) => _recentRows(data as Stream<List<dynamic>>, type, visibility);
+
+  static Future<(List<ContentItem>, Map<String, Uri>)> _recentRows(
+    Stream<List<dynamic>> batches,
+    ContentType type,
+    RecentVisibility visibility,
+  ) async {
+    final idKey = type == ContentType.movies ? 'stream_id' : 'series_id';
+    var useModified = type == ContentType.series;
+    var newest = <ContentItem>[];
+    final retained = Map<ContentItem, Map<String, dynamic>>.identity();
+    await for (final batch in batches) {
+      // A real addition date anywhere in the series feed supersedes every
+      // last_modified fallback, including those found in earlier batches.
+      if (useModified &&
+          batch.any((row) => row is Map && _addedDate(row) != null)) {
+        useModified = false;
+        newest.clear();
+        retained.clear();
+      }
+      final candidates = [...newest];
+      for (final row in batch) {
+        if (row is! Map<String, dynamic>) continue;
+        final id = _text(row[idKey]);
+        final category = row['category_id']?.toString();
+        if (id.trim().isEmpty ||
+            visibility.excludedTitles.contains(id) ||
+            (category == null && visibility.requireCategory) ||
+            visibility.excludedCategories.contains(category) ||
+            visibility.allowedCategories?.contains(category) == false) {
+          continue;
+        }
+        final date = useModified
+            ? _timestamp(row['last_modified'])
+            : _addedDate(row);
+        if (date == null) continue;
+        final candidate = ContentItem(
+          id: id,
+          name: '',
+          type: type,
+          addedAt: date,
+        );
+        candidates.add(candidate);
+        retained[candidate] = row;
+      }
+      newest = recentlyAdded(candidates);
+      final winners = Set<ContentItem>.identity()..addAll(newest);
+      retained.removeWhere((item, _) => !winners.contains(item));
+    }
+    return _parseCatalog(
+      [for (final entry in newest) retained[entry]],
+      type,
+      null,
+    );
+  }
+
   Future<List<ContentItem>> _getItems(
     ContentType type, {
     String? categoryId,
+    Duration? startupBudget,
   }) async {
     final action = switch (type) {
       ContentType.live => 'get_live_streams',
       ContentType.movies => 'get_vod_streams',
       ContentType.series => 'get_series',
     };
-    final rows = _list(
-      await client.request(
-        action: action,
-        params: {'category_id': ?categoryId},
-      ),
-    );
+    final mapper = _catalogMapper(type, categoryId);
+    final (
+      List<ContentItem> items,
+      Map<String, Uri> sources,
+    ) = startupBudget == null
+        ? await client.request(
+            action: action,
+            params: {'category_id': ?categoryId},
+            transform: mapper,
+          )
+        : await client.startupFeed(action, mapper, startupBudget);
+    // Keep provider-specific playback state here, outside the worker. Most
+    // feeds have no direct URLs, so skip the entire merge in that case.
+    if (_directSources.isNotEmpty || sources.isNotEmpty) {
+      for (var i = 0; i < items.length; i++) {
+        if (i > 0 && i % 256 == 0) await Future<void>.delayed(Duration.zero);
+        final id = items[i].id;
+        final key = '${type.name}:$id';
+        final direct = sources[id];
+        if (direct == null) {
+          _directSources.remove(key);
+        } else {
+          _directSources[key] = direct;
+        }
+      }
+    }
+    return items;
+  }
+
+  static dynamic Function(dynamic) _catalogMapper(
+    ContentType type,
+    String? categoryId,
+  ) =>
+      (data) => _parseCatalog(data, type, categoryId);
+
+  static (List<ContentItem>, Map<String, Uri>) _parseCatalog(
+    dynamic data,
+    ContentType type,
+    String? categoryId,
+  ) {
+    final rows = _list(data);
+    final sources = <String, Uri>{};
     final idField = type == ContentType.series ? 'series_id' : 'stream_id';
     // Providers sometimes include blank separator entries. Keep valid channels
     // available even when one catalogue entry has no usable identifier.
     final items = <ContentItem>[];
     // Some series feeds expose only last_modified. Never mix updates into
     // the addition order when the feed supplies actual addition dates.
-    final useModified =
-        type == ContentType.series &&
-        !rows.any((row) => row is Map && _addedDate(row) != null);
+    var useModified = type == ContentType.series;
+    for (var i = 0; useModified && i < rows.length; i++) {
+      final row = rows[i];
+      if (row is Map && _addedDate(row) != null) useModified = false;
+    }
     final yearPattern = RegExp(r'\b(?:19|20)\d{2}\b');
     for (var i = 0; i < rows.length; i++) {
-      // Large responses must leave time for frames and remote input.
-      if (i > 0 && i % 256 == 0) await Future<void>.delayed(Duration.zero);
       final row = rows[i];
       if (row is! Map<String, dynamic> || _text(row[idField]).trim().isEmpty) {
         continue;
       }
       final direct = _image(row['direct_source']);
+      final id = _text(row[idField]);
       if (direct != null) {
-        _directSources['${type.name}:${row[idField]}'] = direct;
-      } else {
-        _directSources.remove('${type.name}:${row[idField]}');
+        sources[id] = direct;
+      } else if (sources.isNotEmpty) {
+        sources.remove(id);
       }
       items.add(
         ContentItem(
@@ -225,7 +351,7 @@ class XtreamProvider
         ),
       );
     }
-    return items;
+    return (items, sources);
   }
 
   Uri? _trailer(dynamic value) {
@@ -439,29 +565,40 @@ class XtreamProvider
     );
   }
 
-  // Unix timestamps avoid interpreting the provider's timezone as device time.
+  final _pendingGuides = <String, Future<List<EpgProgramme>>>{};
+
   @override
-  Future<List<EpgProgramme>> getEpg(ContentItem channel) async {
-    if (channel.type != ContentType.live) return [];
+  Future<List<EpgProgramme>> getEpg(ContentItem channel) {
+    if (channel.type != ContentType.live) return Future.value([]);
+    // The featured channel can also be visible in On Now at startup.
+    return _pendingGuides.putIfAbsent(
+      channel.id,
+      () => _loadGuide(channel).whenComplete(() {
+        _pendingGuides.remove(channel.id);
+      }),
+    );
+  }
+
+  Future<List<EpgProgramme>> _loadGuide(ContentItem channel) async {
     List<EpgProgramme> short = [];
     try {
-      short = _epgRows(
-        await client.request(
-          action: 'get_short_epg',
-          params: {'stream_id': channel.id, 'limit': '100'},
-        ),
+      short = await client.request(
+        transform: _epgRows,
+        action: 'get_short_epg',
+        params: {'stream_id': channel.id, 'limit': '100'},
       );
     } on ProviderException {
       /* Try the full guide when short EPG is unsupported. */
     }
     if (short.any((p) => p.isCurrent(DateTime.now()))) return short;
     try {
-      final full = _epgRows(
-        await client.request(
-          action: 'get_simple_data_table',
-          params: {'stream_id': channel.id},
-        ),
-      );
+      final full =
+          await client.request(
+                transform: _epgRows,
+                action: 'get_simple_data_table',
+                params: {'stream_id': channel.id},
+              )
+              as List<EpgProgramme>;
       // Short EPG can omit the current show. Merge full EPG without duplicates.
       final merged = <String, EpgProgramme>{};
       for (final p in [...full, ...short]) {
@@ -557,14 +694,15 @@ class XtreamProvider
     );
   }
 
-  String? _archiveStart(dynamic value) {
+  static String? _archiveStart(dynamic value) {
     final match = RegExp(
       r'^(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2}):\d{2}$',
     ).firstMatch(_text(value));
     return match == null ? null : '${match[1]}:${match[2]}-${match[3]}';
   }
 
-  List<EpgProgramme> _epgRows(dynamic response) {
+  // Unix timestamps avoid interpreting the provider's timezone as device time.
+  static List<EpgProgramme> _epgRows(dynamic response) {
     final raw = _map(response)['epg_listings'];
     if (raw == null || raw is List && raw.isEmpty) return [];
     final result = <EpgProgramme>[];
@@ -588,7 +726,7 @@ class XtreamProvider
     return result;
   }
 
-  String _epgTitle(Map<String, dynamic> row) {
+  static String _epgTitle(Map<String, dynamic> row) {
     final title = _epgText(row['title']);
     final description = _epgText(row['description']);
     // Known upstream title contamination; only correct this exact ARY entry
@@ -601,7 +739,7 @@ class XtreamProvider
     return title;
   }
 
-  String _epgText(dynamic value) {
+  static String _epgText(dynamic value) {
     final text = _text(value);
     try {
       final decoded = utf8.decode(base64.decode(base64.normalize(text)));

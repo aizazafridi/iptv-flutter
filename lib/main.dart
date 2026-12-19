@@ -1,3 +1,4 @@
+import 'presentation/stremora_theme.dart';
 import 'cloud/cloud_sync.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'presentation/companion_route_observer.dart';
@@ -33,18 +34,21 @@ Future<void> main() async {
     }
   }
   await BrowsingModeSettings.instance.load();
-  runApp(const StreamlaneApp());
+  final appearance = AppAppearance();
+  await appearance.restoreStartup();
+  runApp(StreamlaneApp(initial: appearance));
 }
 
 class StreamlaneApp extends StatefulWidget {
-  const StreamlaneApp({super.key});
+  final AppAppearance? initial;
+  const StreamlaneApp({super.key, this.initial});
   @override
   State<StreamlaneApp> createState() => _StreamlaneAppState();
 }
 
 class _StreamlaneAppState extends State<StreamlaneApp> {
   final companionRoutes = CompanionRouteObserver();
-  final appearance = AppAppearance();
+  late final appearance = widget.initial ?? AppAppearance();
   late final Session session = Session(
     ProviderRegistry(),
     const CredentialStore(),
@@ -77,80 +81,110 @@ class _StreamlaneAppState extends State<StreamlaneApp> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: appearance,
-    builder: (context, _) => MaterialApp(
-      title: 'Streamora',
-      navigatorObservers: [companionRoutes],
-      builder: (context, child) =>
-          FocusTooltips(child: child ?? const SizedBox.shrink()),
-      shortcuts: <ShortcutActivator, Intent>{
-        ...WidgetsApp.defaultShortcuts,
-        const SingleActivator(LogicalKeyboardKey.select):
-            const ActivateIntent(),
-        const SingleActivator(LogicalKeyboardKey.enter): const ActivateIntent(),
-      },
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        fontFamily: 'Roboto',
-        useMaterial3: true,
-        brightness: appearance.brightness,
-        scaffoldBackgroundColor: appearance.background,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xff9970ed),
-          brightness: appearance.brightness,
-        ),
-        appBarTheme: AppBarTheme(
-          backgroundColor: appearance.background,
-          centerTitle: false,
-        ),
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true,
-          fillColor: appearance.brightness == Brightness.dark
-              ? const Color(0xff1b1a2b)
-              : const Color(0xffe6e3ef),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-        ),
-        iconButtonTheme: IconButtonThemeData(
-          style: ButtonStyle(
-            backgroundColor: WidgetStateProperty.resolveWith(
-              (states) => states.contains(WidgetState.focused)
-                  ? const Color(0xff7959bd)
-                  : null,
+    builder: (context, _) {
+      final prefs = appearance.preferences;
+      final skin = StremoraTheme(
+        prefs,
+        reduced:
+            MediaQuery.maybeOf(context)?.disableAnimations ??
+            WidgetsBinding
+                .instance
+                .platformDispatcher
+                .accessibilityFeatures
+                .disableAnimations,
+      );
+      return MaterialApp(
+        themeAnimationDuration: Duration.zero,
+        title: 'Streamora',
+        navigatorObservers: [companionRoutes],
+        builder: (context, child) {
+          final media = MediaQuery.of(context);
+          return MediaQuery(
+            data: media.copyWith(
+              disableAnimations: media.disableAnimations || prefs.off,
+              textScaler: prefs.fontScale == 1
+                  ? media.textScaler
+                  : AppTextScaler(media.textScaler, prefs.fontScale),
             ),
-            foregroundColor: WidgetStateProperty.resolveWith(
-              (states) =>
-                  states.contains(WidgetState.focused) ? Colors.white : null,
+            child: FocusTooltips(child: child ?? const SizedBox.shrink()),
+          );
+        },
+        shortcuts: <ShortcutActivator, Intent>{
+          ...WidgetsApp.defaultShortcuts,
+          const SingleActivator(LogicalKeyboardKey.select):
+              const ActivateIntent(),
+          const SingleActivator(LogicalKeyboardKey.enter):
+              const ActivateIntent(),
+        },
+        debugShowCheckedModeBanner: false,
+        theme: skin.apply(
+          ThemeData(
+            fontFamily: 'Roboto',
+            useMaterial3: true,
+            brightness: appearance.brightness,
+            scaffoldBackgroundColor: appearance.background,
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: const Color(0xff9970ed),
+              brightness: appearance.brightness,
             ),
-            side: WidgetStateProperty.resolveWith(
-              (states) => states.contains(WidgetState.focused)
-                  ? const BorderSide(color: Colors.white, width: 2)
-                  : BorderSide.none,
+            appBarTheme: AppBarTheme(
+              backgroundColor: appearance.background,
+              centerTitle: false,
             ),
-          ),
-        ),
-        filledButtonTheme: FilledButtonThemeData(
-          style:
-              FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 16,
-                ),
-                side: const BorderSide(color: Colors.white54),
-              ).copyWith(
-                animationDuration: const Duration(milliseconds: 240),
+            inputDecorationTheme: InputDecorationTheme(
+              filled: true,
+              fillColor: appearance.brightness == Brightness.dark
+                  ? const Color(0xff1b1a2b)
+                  : const Color(0xffe6e3ef),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            iconButtonTheme: IconButtonThemeData(
+              style: ButtonStyle(
                 backgroundColor: WidgetStateProperty.resolveWith(
                   (states) => states.contains(WidgetState.focused)
                       ? const Color(0xff7959bd)
                       : null,
                 ),
+                foregroundColor: WidgetStateProperty.resolveWith(
+                  (states) => states.contains(WidgetState.focused)
+                      ? Colors.white
+                      : null,
+                ),
                 side: WidgetStateProperty.resolveWith(
                   (states) => states.contains(WidgetState.focused)
-                      ? const BorderSide(color: Colors.white, width: 3)
-                      : const BorderSide(color: Colors.white24),
+                      ? const BorderSide(color: Colors.white, width: 2)
+                      : BorderSide.none,
                 ),
               ),
+            ),
+            filledButtonTheme: FilledButtonThemeData(
+              style:
+                  FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 16,
+                    ),
+                    side: const BorderSide(color: Colors.white54),
+                  ).copyWith(
+                    animationDuration: const Duration(milliseconds: 240),
+                    backgroundColor: WidgetStateProperty.resolveWith(
+                      (states) => states.contains(WidgetState.focused)
+                          ? const Color(0xff7959bd)
+                          : null,
+                    ),
+                    side: WidgetStateProperty.resolveWith(
+                      (states) => states.contains(WidgetState.focused)
+                          ? const BorderSide(color: Colors.white, width: 3)
+                          : const BorderSide(color: Colors.white24),
+                    ),
+                  ),
+            ),
+          ),
         ),
-      ),
-      home: HomeScreen(session: session, appearance: appearance),
-    ),
+        home: HomeScreen(session: session, appearance: appearance),
+      );
+    },
   );
 }

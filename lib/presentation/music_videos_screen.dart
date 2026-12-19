@@ -1,3 +1,4 @@
+import 'stremora_theme.dart';
 import 'package:flutter/services.dart';
 import 'media_horizontal_rail.dart';
 import 'package:flutter/material.dart';
@@ -303,7 +304,7 @@ class MusicVideosScreenState extends State<MusicVideosScreen> {
   Widget build(BuildContext context) {
     final lite = BrowsingModeSettings.instance.lite;
     return Scaffold(
-      backgroundColor: const Color(0xff090d14),
+      backgroundColor: context.skin.canvas(0xff090d14),
       appBar: AppBar(
         title: const Text('Music Videos'),
         leading: BackButton(
@@ -499,16 +500,18 @@ class MusicVideosScreenState extends State<MusicVideosScreen> {
                           style:
                               TextButton.styleFrom(
                                 padding: const EdgeInsets.all(8),
-                                foregroundColor: Colors.white,
+                                foregroundColor: context.skin.text,
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(8),
+                                  borderRadius: BorderRadius.circular(
+                                    context.skin.radius(8),
+                                  ),
                                 ),
-                                backgroundColor: const Color(0xff202733),
+                                backgroundColor: context.skin.panel(0xff202733),
                               ).copyWith(
                                 side: WidgetStateProperty.resolveWith(
                                   (s) => BorderSide(
                                     color: s.contains(WidgetState.focused)
-                                        ? const Color(0xff64b5f6)
+                                        ? context.skin.accent
                                         : Colors.transparent,
                                     width: 2,
                                   ),
@@ -691,14 +694,16 @@ class _MusicHomeRowState extends State<_MusicHomeRow> {
                         style:
                             TextButton.styleFrom(
                               shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(8),
+                                borderRadius: BorderRadius.circular(
+                                  context.skin.radius(8),
+                                ),
                               ),
-                              foregroundColor: Colors.white,
+                              foregroundColor: context.skin.text,
                             ).copyWith(
                               side: WidgetStateProperty.resolveWith(
                                 (s) => BorderSide(
                                   color: s.contains(WidgetState.focused)
-                                      ? const Color(0xff64b5f6)
+                                      ? context.skin.accent
                                       : Colors.transparent,
                                   width: 2,
                                 ),

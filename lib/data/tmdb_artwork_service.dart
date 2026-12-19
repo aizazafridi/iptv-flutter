@@ -252,6 +252,8 @@ class TmdbArtworkService {
       measureLookup('poster', () => _catalogArtwork(item, true));
 
   /// Reads known artwork URLs without starting a TMDB network search.
+  Future<Uri?> cachedBackdrop(ContentItem item) =>
+      _catalogArtwork(item, false, cacheOnly: true);
   Future<Uri?> cachedPoster(ContentItem item) =>
       _catalogArtwork(item, true, cacheOnly: true);
 
@@ -275,7 +277,14 @@ class TmdbArtworkService {
         '${poster ? 'poster' : 'backdrop'}:$kind:${TmdbCastService.normalize(title)}:$year';
     if (_cache.containsKey(key)) return Future.value(_cache[key]);
     if (cacheOnly) {
-      return _load(kind, title, year, key, 'poster_path', cacheOnly: true);
+      return _load(
+        kind,
+        title,
+        year,
+        key,
+        poster ? 'poster_path' : 'backdrop_path',
+        cacheOnly: true,
+      );
     }
     return _pending.putIfAbsent(
       key,
