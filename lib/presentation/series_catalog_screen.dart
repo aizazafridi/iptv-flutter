@@ -1831,9 +1831,7 @@ class SeriesPosterCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     AspectRatio(
-                      aspectRatio: landscape
-                          ? 16 / 9
-                          : CatalogLayout.posterRatio,
+                      aspectRatio: landscape ? 16 / 9 : metrics.posterRatio,
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(
                           context.skin.radius(7),

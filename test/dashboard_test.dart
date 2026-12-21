@@ -18,6 +18,91 @@ import 'package:iptv_flutter/presentation/series_catalog_screen.dart';
 import 'widget_test.dart' show FakeProvider;
 
 void main() {
+  for (final (size, density, scale) in [
+    (const Size(1920, 1080), 2.0, 1.0),
+    (const Size(960, 540), 1.0, 1.1),
+    (const Size(1280, 720), 1.0, 1.0),
+  ]) {
+    testWidgets(
+      'dashboard shows complete captions before and after focus at $size / $density',
+      (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = density;
+        if (scale > 1) {
+          tester.view.padding = const FakeViewPadding(bottom: 16);
+          addTearDown(tester.view.resetPadding);
+        }
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        FlutterSecureStorage.setMockInitialValues({});
+        final provider = FakeProvider();
+        final session = Session(ProviderRegistry(), const CredentialStore())
+          ..provider = provider
+          ..account = const Account('demo', 'Active', null)
+          ..loading = false;
+        for (final type in [ContentType.movies, ContentType.series]) {
+          await WatchHistory.forProvider(provider).save(
+            WatchEntry(
+              ContentItem(
+                id: 'caption',
+                name: 'A very long dashboard title for a $type card',
+                type: type,
+              ),
+              type == ContentType.series
+                  ? const Episode(
+                      id: 'ep',
+                      title: 'Episode',
+                      season: 2,
+                      number: 3,
+                      extension: 'mp4',
+                    )
+                  : null,
+              const Duration(minutes: 10),
+              const Duration(minutes: 40),
+              DateTime.now(),
+            ),
+          );
+        }
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData.dark(),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(scale)),
+              child: child!,
+            ),
+            home: HomeScreen(session: session, appearance: AppAppearance()),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final captions = find.textContaining('30 min left');
+        expect(captions, findsNWidgets(2));
+        expect(find.textContaining('S2 E3'), findsOneWidget);
+        final viewport = tester.getRect(
+          find.byKey(const PageStorageKey('dashboard-scroll')),
+        );
+        void verifyCaptions() {
+          final rail = tester.getRect(
+            find.byKey(const PageStorageKey('dashboard-history')),
+          );
+          for (final label in [captions.first, captions.last]) {
+            final rect = tester.getRect(label);
+            expect(rect.bottom, lessThanOrEqualTo(rail.bottom - 8));
+            expect(rect.bottom, lessThanOrEqualTo(viewport.bottom - 4));
+          }
+        }
+
+        verifyCaptions();
+        Focus.of(tester.element(captions.first)).requestFocus();
+        await tester.pumpAndSettle();
+        verifyCaptions();
+        await tester.pumpWidget(const SizedBox());
+        session.dispose();
+      },
+    );
+  }
+
   testWidgets(
     'dashboard shows On now programmes and immediately receives new watch history',
     (tester) async {

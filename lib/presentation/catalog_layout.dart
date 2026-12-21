@@ -54,7 +54,6 @@ class CatalogLabel {
 class CatalogLayout {
   static const header = 56.0;
   static const zoom = 1.035;
-  static const posterRatio = 3 / 4;
   final Size size;
   final TextScaler text;
   final bool reserveRating;
@@ -85,26 +84,38 @@ class CatalogLayout {
   late final inset = 5 * scale;
   late final available = size.width - 2 * margin;
   // The caller has already removed the navigation rail and safe insets.
+  // Use the existing large-screen fallback only without a TV classification.
+  late final bool tvPosters =
+      size.width >= size.height &&
+      (television ?? (!desktop && available >= 1080));
+  late final posterRatio = tvPosters ? 2 / 3 : 3 / 4;
   late final int columns = _columns();
   int _columns() {
     if (size.width < size.height) {
       return size.width < 600 ? 3 : (available / 140).round().clamp(5, 6);
     }
-    if (television == true) return 7;
+    if (tvPosters) return 6;
     if (desktop && available >= 840) {
       return (available / (246 * scale)).floor().clamp(7, 9);
     }
-    // Large landscape viewports are also used by TVs without a platform bridge.
-    if (television == null && available >= 1080) return 7;
     return (available / 125).round().clamp(available < 500 ? 3 : 5, 6);
   }
 
   late final sectionHeight = size.height - header - hero - bottom;
   late final rowRoom = sectionHeight - heading;
   late final posterSlot = available / columns;
-  late final poster = math
-      .min(posterSlot - gap, maxImageWidth(rowRoom.floorToDouble()))
-      .clamp(1.0, 255 * scale);
+  // Each slot owns half the gutter on both sides. On very wide TVs
+  // reserve enough room even when the complete bordered card scales up.
+  late final _widthLimit = tvPosters
+      ? (posterSlot - scale) / zoom - 2 * inset
+      : 255 * scale;
+  late final poster = math.max(
+    1.0,
+    math.min(
+      math.min(posterSlot - gap, _widthLimit),
+      maxImageWidth(rowRoom.floorToDouble()),
+    ),
+  );
 
   // Preserve the previous minimum hero clearance and 16:9 resume slot
   // independently of the portrait aspect ratio and column count.

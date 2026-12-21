@@ -104,6 +104,7 @@ Future<void> mount(
   WidgetTester tester,
   VodEngine engine, {
   bool series = true,
+  Episode? initialEpisode,
   WatchHistory? history,
   VodProvider? provider,
 }) async {
@@ -112,7 +113,7 @@ Future<void> mount(
       theme: ThemeData.dark(),
       home: PlayerScreen(
         source: PlaybackSource(
-          uri: Uri.parse('https://example.com/e1'),
+          uri: Uri.parse('https://example.com/${initialEpisode?.id ?? 'e1'}'),
           title: 'Title',
           isLive: false,
         ),
@@ -123,7 +124,7 @@ Future<void> mount(
                 name: 'A Movie',
                 type: ContentType.movies,
               ),
-        episode: series ? episodes.first : null,
+        episode: series ? initialEpisode ?? episodes.first : null,
         episodes: series ? episodes : [],
         provider: provider,
         history: history,
@@ -136,6 +137,65 @@ Future<void> mount(
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  for (final mode in ['enabled', 'disabled', 'cancelled']) {
+    testWidgets('series finale with autoplay $mode', (tester) async {
+      final engine = VodEngine();
+      final provider = VodProvider();
+      final history = WatchHistory('finale');
+      await const PlaybackPreferences(
+        'finale',
+      ).save({'autoplayNext': mode != 'disabled'});
+      await history.save(
+        WatchEntry(
+          item,
+          episodes.first,
+          const Duration(minutes: 4),
+          const Duration(minutes: 10),
+          DateTime.now(),
+        ),
+      );
+      await mount(
+        tester,
+        engine,
+        initialEpisode: episodes.last,
+        provider: provider,
+        history: history,
+      );
+      engine.frames.add(const Duration(minutes: 9, seconds: 29));
+      await tester.pump();
+      expect(find.byType(NextEpisodeCountdown), findsNothing);
+      engine.frames.add(const Duration(minutes: 9, seconds: 30));
+      await tester.pump();
+      await tester.pump();
+      final panel = find.byType(NextEpisodeCountdown);
+      if (mode == 'disabled') {
+        expect(panel, findsNothing);
+      } else {
+        expect(tester.widget<NextEpisodeCountdown>(panel).episode.id, 'e1');
+        if (mode == 'cancelled') {
+          await tester.tap(find.text('Cancel'));
+          await tester.pump();
+        }
+      }
+      await tester.pump(const Duration(seconds: 29));
+      expect(engine.opens, 1);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      if (mode == 'enabled') {
+        expect(provider.requested?.id, 'e1');
+        expect(engine.opens, 2);
+        expect(engine.sought, isNull);
+      } else {
+        engine.endings.add(true);
+        await tester.pump();
+        expect(panel, findsNothing);
+        expect(engine.opens, 1);
+      }
+      await tester.pumpWidget(const SizedBox());
+      provider.dispose();
+    });
+  }
+
   testWidgets(
     'remote selects next episode when the prompt appears at thirty seconds',
     (tester) async {

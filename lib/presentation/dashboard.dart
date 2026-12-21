@@ -332,6 +332,7 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
 
   final contentScroll = ScrollController();
   final navNodes = <String, FocusNode>{};
+  final navAnchors = <String, LayerLink>{};
   final railFocus = FocusNode(debugLabel: 'dashboard sidebar');
   final contentFocus = FocusNode(debugLabel: 'dashboard content');
   final liveFocus = FocusNode(debugLabel: 'dashboard Live TV');
@@ -852,10 +853,59 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
         ),
       ),
     );
+    final entry = expanded
+        ? button
+        : CompositedTransformTarget(
+            link: navAnchors.putIfAbsent(title, LayerLink.new),
+            child: button,
+          );
     return MediaQuery.orientationOf(context) == Orientation.landscape
-        ? Flexible(child: button)
-        : button;
+        ? Flexible(child: entry)
+        : entry;
   }
+
+  // Paint above the active panel without resizing the rail or taking focus.
+  Widget collapsedNavLabel() => ListenableBuilder(
+    listenable: Listenable.merge(navNodes.values.toList()),
+    builder: (context, _) {
+      final title = navNodes.entries
+          .where((entry) => entry.value.hasPrimaryFocus)
+          .firstOrNull
+          ?.key;
+      final link = navAnchors[title];
+      if (title == null || link == null) return const SizedBox.shrink();
+      return IgnorePointer(
+        child: ExcludeSemantics(
+          child: CompositedTransformFollower(
+            link: link,
+            showWhenUnlinked: false,
+            targetAnchor: Alignment.centerRight,
+            followerAnchor: Alignment.centerLeft,
+            offset: const Offset(6, 0),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: context.skin.sidebar,
+                border: Border.all(color: context.skin.subtleBorder),
+                borderRadius: BorderRadius.circular(context.skin.radius(6)),
+              ),
+              child: Text(
+                title,
+                key: const ValueKey('dashboard-nav-label'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: context.skin.text,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
 
   Widget sectionHeading(String label, bool expanded) => expanded
       ? Padding(
@@ -1013,10 +1063,8 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
 
   EpgProgramme? get current =>
       programmes.where((p) => p.isCurrent(DateTime.now())).firstOrNull;
-  double get livePanelHeight =>
-      (MediaQuery.sizeOf(context).height - 310).clamp(230.0, 260.0);
 
-  Widget livePanel() => LayoutBuilder(
+  Widget livePanel(double livePanelHeight) => LayoutBuilder(
     builder: (context, size) {
       final now = Container(
         key: const ValueKey('dashboard-on-now'),
@@ -1071,13 +1119,17 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
       );
       if (size.maxWidth < 580) {
         return Column(
-          children: [feature(), const SizedBox(height: 18), highlightedNow],
+          children: [
+            feature(livePanelHeight),
+            const SizedBox(height: 18),
+            highlightedNow,
+          ],
         );
       }
       return Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(flex: 2, child: feature()),
+          Expanded(flex: 2, child: feature(livePanelHeight)),
           const SizedBox(width: 18),
           Expanded(flex: 1, child: highlightedNow),
         ],
@@ -1085,11 +1137,11 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
     },
   );
 
-  Widget feature() => ListenableBuilder(
+  Widget feature(double height) => ListenableBuilder(
     listenable: liveFocus,
     child: ListenableBuilder(
       listenable: _featureRevision,
-      builder: (_, _) => featureContent(),
+      builder: (_, _) => featureContent(height),
     ),
     builder: (context, child) => AnimatedContainer(
       key: const ValueKey('dashboard-live-focus-border'),
@@ -1106,7 +1158,13 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
     ),
   );
 
-  Widget featureContent() {
+  Widget featureContent(double livePanelHeight) {
+    // Keep both programme lines and the play button inside compact panels.
+    final compact =
+        livePanelHeight < 230 ||
+        (livePanelHeight < 250 &&
+            MediaQuery.textScalerOf(context).scale(26) > 26);
+    final progressGap = SizedBox(height: compact ? 6 : 12);
     final item = featured;
     final programme = current;
     final seconds = programme?.end.difference(programme.start).inSeconds ?? 0;
@@ -1117,7 +1175,10 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
     return Container(
       key: const ValueKey('dashboard-live-feature'),
       height: livePanelHeight,
-      padding: const EdgeInsets.all(18),
+      padding: EdgeInsets.symmetric(
+        horizontal: 18,
+        vertical: ((livePanelHeight - 194) / 2).clamp(6.0, 18.0),
+      ),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: [
@@ -1171,7 +1232,7 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                const SizedBox(height: 12),
+                progressGap,
                 if (fraction != null)
                   LinearProgressIndicator(
                     value: fraction,
@@ -1179,7 +1240,7 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
                     color: context.skin.accent,
                     backgroundColor: context.skin.ink(Colors.white12),
                   ),
-                const SizedBox(height: 12),
+                progressGap,
                 Focus(
                   canRequestFocus: false,
                   onKeyEvent: (_, event) {
@@ -1409,6 +1470,47 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
     },
   );
 
+  Widget dashboardContent() => LayoutBuilder(
+    builder: (context, bounds) {
+      final hasLive = provider.supportedTypes.contains(ContentType.live);
+      var panelHeight = (bounds.maxHeight - 310).clamp(230.0, 260.0);
+      var spacing = 1.0;
+      // On compact TVs the history rail can fit its captions but still sit
+      // below the viewport. Reserve the entire rail before allocating gaps.
+      if (hasLive &&
+          bounds.maxWidth >= 650 &&
+          !BrowsingModeSettings.instance.lite) {
+        const header = 56.0;
+        final heading = MediaQuery.textScalerOf(context).scale(20) * 1.5 + 8;
+        final room =
+            bounds.maxHeight -
+            header -
+            heading -
+            _DashboardTitleCard.rowHeight(context);
+        const gaps = 12.0 + 14 + 16;
+        spacing = ((room - panelHeight) / gaps).clamp(.25, 1.0);
+        panelHeight = (room - gaps * spacing).clamp(206.0, panelHeight);
+      }
+      return SingleChildScrollView(
+        controller: contentScroll,
+        key: const PageStorageKey('dashboard-scroll'),
+        padding: EdgeInsets.fromLTRB(20, 12 * spacing, 20, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            dashboardHeader(),
+            SizedBox(height: 14 * spacing),
+            if (hasLive) ...[
+              livePanel(panelHeight),
+              SizedBox(height: 16 * spacing),
+            ],
+            continueWatching(),
+          ],
+        ),
+      );
+    },
+  );
+
   Widget dashboardHeader() => LayoutBuilder(
     builder: (context, size) {
       final searchButton = Focus(
@@ -1583,30 +1685,7 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
                               ? 1
                               : 0,
                           children: [
-                            SingleChildScrollView(
-                              controller: contentScroll,
-                              key: const PageStorageKey('dashboard-scroll'),
-                              padding: const EdgeInsets.fromLTRB(
-                                20,
-                                12,
-                                20,
-                                24,
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  dashboardHeader(),
-                                  const SizedBox(height: 14),
-                                  if (provider.supportedTypes.contains(
-                                    ContentType.live,
-                                  )) ...[
-                                    livePanel(),
-                                    const SizedBox(height: 16),
-                                  ],
-                                  continueWatching(),
-                                ],
-                              ),
-                            ),
+                            dashboardContent(),
                             if (seriesCreated)
                               TickerMode(
                                 enabled: seriesActive,
@@ -1677,6 +1756,7 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
             ],
           ),
           RadioMiniPlayer(scope: history.scope),
+          if (collapsed) collapsedNavLabel(),
         ],
       ),
     ),

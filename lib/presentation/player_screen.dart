@@ -114,6 +114,22 @@ class _PlayerScreenState extends State<PlayerScreen>
     return widget.nextEpisode;
   }
 
+  // Only the countdown wraps. Manual Next and the episode picker keep
+  // their normal ordering and resume behavior.
+  bool get restartSeries =>
+      autoplayNext &&
+      widget.episodes.isNotEmpty &&
+      currentEpisode?.id == widget.episodes.last.id;
+
+  Episode? get upNextEpisode {
+    if (!restartSeries) return nextEpisode;
+    // Details supplies season/episode order, with specials (season 0) first.
+    return widget.episodes.firstWhere(
+      (episode) => episode.season > 0 && episode.number > 0,
+      orElse: () => widget.episodes.first,
+    );
+  }
+
   Episode? get previousEpisode {
     final index = widget.episodes.indexWhere((e) => e.id == currentEpisode?.id);
     return index > 0 ? widget.episodes[index - 1] : null;
@@ -203,6 +219,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         allowSpeed: !recordingLocksPlayback,
         onAutoplay: (value) async {
           setState(() => autoplayNext = value);
+          refreshUpNext();
           await savePlaybackPreferences();
         },
         onRate: setPlaybackRate,
@@ -526,9 +543,9 @@ class _PlayerScreenState extends State<PlayerScreen>
         length > nextEpisodeCountdownDuration &&
         position >= length - nextEpisodeCountdownDuration;
     final visible =
-        nextEpisode != null &&
         !autoNextCancelled &&
-        (episodeCompleted || nearEnd);
+        (episodeCompleted || nearEnd) &&
+        upNextEpisode != null;
     final countdown =
         visible &&
         autoplayNext &&
@@ -1663,7 +1680,7 @@ class _PlayerScreenState extends State<PlayerScreen>
           if (!mounted || source.isLive || advancingEpisode) return;
           episodeCompleted = completed;
           if (completed) unawaited(saveProgress());
-          if (nextEpisode != null) refreshUpNext();
+          refreshUpNext();
         }),
       );
     }
@@ -1993,7 +2010,10 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (nextEpisode != null) await switchEpisode(nextEpisode!);
   }
 
-  Future<void> switchEpisode(Episode selected) async {
+  Future<void> switchEpisode(
+    Episode selected, {
+    bool fromBeginning = false,
+  }) async {
     if (advancingEpisode) return;
     setState(() => advancingEpisode = true);
     try {
@@ -2011,10 +2031,9 @@ class _PlayerScreenState extends State<PlayerScreen>
         widget.item!,
         episode: selected,
       );
-      final saved = await widget.history?.latest(
-        widget.item!,
-        episode: selected,
-      );
+      final saved = fromBeginning
+          ? null
+          : await widget.history?.latest(widget.item!, episode: selected);
       await saveProgress();
       if (!mounted) return;
       resumeRetry?.cancel();
@@ -3416,35 +3435,44 @@ class _PlayerScreenState extends State<PlayerScreen>
                       ],
                     ),
                   ),
-                if (!source.isLive && upNextVisible && nextEpisode != null)
-                  Positioned(
-                    right: 24,
-                    bottom: 24,
-                    child: Offstage(
-                      offstage: vodDrawerOpen || dragPosition != null,
-                      child: FocusScope(
-                        descendantsAreFocusable: showingUpNext,
-                        node: upNextScope,
-                        child: NextEpisodeCountdown(
-                          key: ValueKey(nextEpisode!.id),
-                          episode: nextEpisode!,
-                          artwork: widget.seriesArtwork ?? widget.item?.artwork,
-                          playFocus: upNextFocus,
-                          countdown: showAutoNext,
-                          paused:
-                              vodDrawerOpen ||
-                              buffering ||
-                              dragPosition != null ||
-                              advancingEpisode ||
-                              (!playing && !episodeCompleted),
-                          onPlay: () {
-                            unawaited(playNextEpisode());
-                          },
-                          onCancel: cancelAutoNext,
+                if (!source.isLive && upNextVisible)
+                  if (upNextEpisode case final upcoming?)
+                    Positioned(
+                      right: 24,
+                      bottom: 24,
+                      child: Offstage(
+                        offstage: vodDrawerOpen || dragPosition != null,
+                        child: FocusScope(
+                          descendantsAreFocusable: showingUpNext,
+                          node: upNextScope,
+                          child: NextEpisodeCountdown(
+                            key: ValueKey(upcoming.id),
+                            episode: upcoming,
+                            artwork:
+                                widget.seriesArtwork ?? widget.item?.artwork,
+                            playFocus: upNextFocus,
+                            countdown: showAutoNext,
+                            paused:
+                                vodDrawerOpen ||
+                                buffering ||
+                                dragPosition != null ||
+                                advancingEpisode ||
+                                (!playing && !episodeCompleted),
+                            onPlay: () {
+                              unawaited(
+                                restartSeries
+                                    ? switchEpisode(
+                                        upcoming,
+                                        fromBeginning: true,
+                                      )
+                                    : playNextEpisode(),
+                              );
+                            },
+                            onCancel: cancelAutoNext,
+                          ),
                         ),
                       ),
                     ),
-                  ),
                 if (liveTvMode && controlsVisible && !guideVisible) ...[
                   Positioned(
                     top: 18,

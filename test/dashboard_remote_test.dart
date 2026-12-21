@@ -103,6 +103,8 @@ void main() {
         230,
       );
       final sidebar = find.byKey(const ValueKey('dashboard-sidebar'));
+      final label = find.byKey(const ValueKey('dashboard-nav-label'));
+      expect(label, findsNothing);
       expect(
         find.descendant(of: sidebar, matching: find.byType(Scrollable)),
         findsNothing,
@@ -216,8 +218,33 @@ void main() {
         72,
       );
       expect(find.byType(SeriesCatalogScreen), findsOneWidget);
+      final panel = tester.getRect(find.byType(SeriesCatalogScreen));
+      expect(tester.widget<Text>(label).data, 'Movies');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(label).data, 'Series');
+      final series = find.descendant(
+        of: sidebar,
+        matching: find.byIcon(Icons.video_library_outlined),
+      );
+      expect(
+        tester.getCenter(label).dy,
+        closeTo(tester.getCenter(series).dy, 1),
+      );
+      expect(
+        tester.getTopLeft(label).dx,
+        greaterThan(tester.getTopRight(sidebar).dx),
+      );
+      expect(tester.getRect(find.byType(SeriesCatalogScreen)), panel);
+      expect(
+        tester
+            .widget<SeriesCatalogScreen>(find.byType(SeriesCatalogScreen))
+            .type,
+        ContentType.movies,
+      );
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.pumpAndSettle();
+      expect(label, findsNothing);
       expect(
         tester.getSize(find.byKey(const ValueKey('dashboard-sidebar'))).width,
         72,

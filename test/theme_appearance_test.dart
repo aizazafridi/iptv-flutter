@@ -54,8 +54,9 @@ void main() {
       );
       await tester.runAsync(() => ambient.sample(box));
       await tester.pumpAndSettle();
-      expect(ambient.value?.width, 48);
-      expect(ambient.value?.height, 27);
+      // The 48px capture is resampled to 64px by blurredThumbnail.
+      expect(ambient.value?.width, 64);
+      expect(ambient.value?.height, 36);
       expect(find.byType(RawImage), findsOneWidget);
       ambient.clear();
       await tester.pumpAndSettle();
@@ -117,7 +118,11 @@ void main() {
           } else {
             expect(provider.allCalls, 1);
             expect(provider.categoryCalls, 1);
-            expect(find.byType(SeriesPosterCard), findsWidgets);
+            final poster = tester.widget<SeriesPosterCard>(
+              find.byType(SeriesPosterCard).first,
+            );
+            expect(poster.layout?.columns, 6);
+            expect(poster.layout?.posterRatio, 2 / 3);
           }
           expect(tester.takeException(), isNull);
         }

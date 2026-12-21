@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iptv_flutter/cloud/google_tv_auth.dart';
 import 'package:iptv_flutter/domain/models.dart';
 import 'package:iptv_flutter/data/artwork_repository.dart';
 import 'package:iptv_flutter/presentation/catalog_layout.dart';
@@ -115,21 +116,21 @@ void main() {
       TextScaler.noScaling,
       television: true,
     );
-    expect(layout.columns, 7);
-    expect(layout.poster, closeTo(236.29, .01));
-    expect(layout.poster / 204, inInclusiveRange(1.15, 1.18));
-    expect(layout.poster / CatalogLayout.posterRatio, closeTo(315.05, .01));
+    expect(layout.columns, 6);
+    expect(layout.poster, closeTo(279.33, .01));
+    expect(layout.poster / 236.29, inInclusiveRange(1.18, 1.20));
+    expect(layout.poster / layout.posterRatio, closeTo(419, .01));
     expect(layout.landscape, closeTo(204 * 1.7, .001));
     expect(layout.hero, closeTo(361.8, .001));
-    expect(layout.cardHeight(layout.poster), 410);
+    expect(layout.cardHeight(layout.poster), 518);
   });
 
   test(
     'responsive widths allow for title lines and zoom at larger text scales',
     () {
       for (final (size, tv, desktop, count) in [
-        (const Size(888, 540), true, false, 7),
-        (const Size(1208, 720), true, false, 7),
+        (const Size(888, 540), true, false, 6),
+        (const Size(1208, 720), true, false, 6),
         (const Size(318, 844), false, false, 3),
         (const Size(672, 390), false, false, 5),
         (const Size(812, 412), false, false, 6),
@@ -146,6 +147,7 @@ void main() {
           desktop: desktop,
         );
         expect(layout.columns, count, reason: '$size');
+        expect(layout.posterRatio, tv ? 2 / 3 : 3 / 4);
         expect(
           (layout.poster + 2 * layout.inset) * CatalogLayout.zoom,
           lessThan(layout.posterSlot),
@@ -159,20 +161,31 @@ void main() {
   );
 
   for (final type in [ContentType.movies, ContentType.series]) {
-    for (final (width, height, density, count) in [
-      (1280.0, 720.0, 1.0, 7),
-      (1920.0, 1080.0, 1.0, 7),
-      (3840.0, 2160.0, 1.0, 7),
-      (3840.0, 2160.0, 3.0, 7),
-      (390.0, 844.0, 1.0, 3),
-      (780.0, 390.0, 1.0, 5),
-      (860.0, 420.0, 1.0, 6),
-      (800.0, 1024.0, 1.0, 5),
-      (1024.0, 768.0, 1.0, 6),
+    for (final (width, height, density, count, tv) in [
+      (960.0, 540.0, 1.0, 6, true),
+      (1280.0, 720.0, 1.0, 6, true),
+      (1920.0, 1080.0, 1.0, 6, true),
+      (3840.0, 2160.0, 1.0, 6, true),
+      (3840.0, 2160.0, 3.0, 6, true),
+      (390.0, 844.0, 1.0, 3, false),
+      (780.0, 390.0, 1.0, 5, false),
+      (860.0, 420.0, 1.0, 6, false),
+      (800.0, 1024.0, 1.0, 5, false),
+      (1024.0, 768.0, 1.0, 6, false),
+      (1280.0, 800.0, 1.0, 6, false),
     ]) {
       testWidgets(
         '$type at ${height}p density $density fits complete focused cards',
         (tester) async {
+          final messenger = tester.binding.defaultBinaryMessenger;
+          messenger.setMockMethodCallHandler(
+            GoogleTvAuth.channel,
+            (call) async => call.method == 'isTV' ? tv : null,
+          );
+          addTearDown(
+            () =>
+                messenger.setMockMethodCallHandler(GoogleTvAuth.channel, null),
+          );
           tester.view.physicalSize = Size(width, height);
           tester.view.devicePixelRatio = density;
           final inset = density == 1 ? 0.0 : 30.0;
@@ -265,8 +278,13 @@ void main() {
             expect(row.bottom, closeTo(viewport.bottom, .01));
             final border = bounds(AnimatedContainer);
             expect(viewport.intersect(border), border);
+            final slot = painted(tester.renderObject<RenderBox>(card));
+            expect(slot.inflate(.001).intersect(border), border);
             final poster = bounds(AspectRatio);
-            expect(poster.width / poster.height, closeTo(3 / 4, .001));
+            expect(
+              poster.width / poster.height,
+              closeTo(tv ? 2 / 3 : 3 / 4, .001),
+            );
             expect(tester.getRect(hero), before);
             expect(tester.takeException(), isNull);
           }
