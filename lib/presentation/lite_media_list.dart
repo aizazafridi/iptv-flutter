@@ -110,7 +110,7 @@ class LiteMediaList extends StatefulWidget {
   final List<ContentItem> items;
   final Future<void> Function(ContentItem) onOpen;
   final void Function(ContentItem)? onRemove;
-  final String Function(ContentItem)? subtitle;
+  final String Function(ContentItem)? title, subtitle;
   final double? Function(ContentItem)? progress;
   final VoidCallback? up, left;
   final String? selectedId;
@@ -122,6 +122,7 @@ class LiteMediaList extends StatefulWidget {
     required this.items,
     required this.onOpen,
     this.onRemove,
+    this.title,
     this.subtitle,
     this.progress,
     this.up,
@@ -262,7 +263,7 @@ class _LiteMediaListState extends State<LiteMediaList> {
                 ? null
                 : () => widget.onRemove!(item),
             focusNode: node,
-            title: item.name,
+            title: widget.title?.call(item) ?? item.name,
             subtitle:
                 widget.subtitle?.call(item) ??
                 (item.releaseYear?.toString() ?? ''),

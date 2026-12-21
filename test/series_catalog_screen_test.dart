@@ -257,6 +257,15 @@ void main() {
         );
         await press(tester, LogicalKeyboardKey.arrowDown);
         expect(focused(tester).item.id, '0-0');
+        // Leaving a row before it scrolls resets to its first title.
+        for (var i = 0; i < 4; i++) {
+          await press(tester, LogicalKeyboardKey.arrowRight);
+        }
+        await press(tester, LogicalKeyboardKey.arrowDown);
+        expect(focused(tester).item.id, '0-8');
+        await press(tester, LogicalKeyboardKey.arrowUp);
+        expect(focused(tester).item.id, '0-0');
+        // Reaching the eighth title scrolls the row and preserves focus.
         for (var i = 0; i < 7; i++) {
           await press(tester, LogicalKeyboardKey.arrowRight);
         }
@@ -264,10 +273,7 @@ void main() {
         await press(tester, LogicalKeyboardKey.arrowDown);
         expect(focused(tester).item.id, '0-8');
         await press(tester, LogicalKeyboardKey.arrowUp);
-        expect(focused(tester).item.id, '0-0');
-        for (var i = 0; i < 7; i++) {
-          await press(tester, LogicalKeyboardKey.arrowRight);
-        }
+        expect(focused(tester).item.id, '1-3');
         await press(tester, LogicalKeyboardKey.enter);
         expect(find.byType(DetailsScreen), findsOneWidget);
         await tester.binding.handlePopRoute();

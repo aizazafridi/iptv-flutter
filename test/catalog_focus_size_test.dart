@@ -59,6 +59,17 @@ void main() {
               node.requestFocus();
               await tester.pumpAndSettle();
             }
+            if (resume) {
+              final art = tester.getRect(find.byType(AspectRatio).first);
+              final card = tester.getRect(find.byType(SeriesPosterCard));
+              expect(art.width / art.height, closeTo(16 / 9, .001));
+              expect(card.intersect(art), art);
+              expect(tester.widget<Text>(find.text('The Voyeurs')).maxLines, 1);
+              expect(
+                tester.getRect(find.textContaining('Resume')).bottom,
+                lessThanOrEqualTo(card.bottom),
+              );
+            }
             final box = tester.renderObject<RenderRepaintBoundary>(
               find.byKey(boundary),
             );

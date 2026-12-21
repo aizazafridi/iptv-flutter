@@ -13,6 +13,7 @@ import 'package:iptv_flutter/application/appearance.dart';
 import 'package:iptv_flutter/data/credential_store.dart';
 import 'package:iptv_flutter/domain/models.dart';
 import 'package:iptv_flutter/presentation/home_screen.dart';
+import 'package:iptv_flutter/presentation/continue_watching_artwork.dart';
 import 'package:iptv_flutter/presentation/series_catalog_screen.dart';
 import 'widget_test.dart' show FakeProvider;
 
@@ -96,6 +97,17 @@ void main() {
       expect(find.text('Unfinished series'), findsOneWidget);
       expect(find.textContaining('S1 E2'), findsOneWidget);
       expect(find.textContaining('S1 E1'), findsNothing);
+      final cards = find.byType(ContinueWatchingArtwork);
+      expect(cards, findsNWidgets(2));
+      for (final element in cards.evaluate()) {
+        final size = element.size!;
+        expect(size.width, 212);
+        expect(size.aspectRatio, closeTo(16 / 9, .001));
+      }
+      expect(
+        tester.widgetList<ContinueWatchingArtwork>(cards).first.episode?.number,
+        2,
+      );
       expect(
         (await history.entries()).where((entry) => entry.item.id == 'show'),
         hasLength(2),

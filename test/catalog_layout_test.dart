@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/domain/models.dart';
+import 'package:iptv_flutter/data/artwork_repository.dart';
 import 'package:iptv_flutter/presentation/catalog_layout.dart';
 import 'package:iptv_flutter/presentation/series_catalog_screen.dart';
 import 'movie_catalog_screen_test.dart' show MovieProvider;
@@ -41,17 +42,138 @@ void main() {
     }
   });
 
+  test(
+    'poster resolution tracks display pixels and leaves other variants alone',
+    () {
+      const url = 'https://image.tmdb.org/t/p/original/film.jpg';
+      for (final (width, variant) in [
+        (140, 'w185'),
+        (244, 'w342'),
+        (420, 'w500'),
+        (900, 'w500'),
+      ]) {
+        expect(
+          ArtworkRepository.variant(
+            url,
+            ArtworkKind.poster,
+            posterPixels: width,
+          ),
+          contains('/$variant/'),
+        );
+      }
+      expect(
+        ArtworkRepository.variant(url, ArtworkKind.backdrop, posterPixels: 420),
+        contains('/w1280/'),
+      );
+      const signed = 'https://provider/film.jpg?key=test';
+      expect(
+        ArtworkRepository.variant(
+          signed,
+          ArtworkKind.poster,
+          posterPixels: 420,
+        ),
+        signed,
+      );
+    },
+  );
+  test('invalid ratings leave neither a star nor an extra separator', () {
+    String label(String rating, {String genre = 'Drama'}) =>
+        catalogHeroMetadata(
+          SeriesDetails(
+            MediaDetails(
+              item: const ContentItem(
+                id: '1',
+                name: 'Movie',
+                type: ContentType.movies,
+              ),
+              synopsis: '',
+              genre: genre,
+              rating: rating,
+            ),
+            const [],
+          ),
+        );
+    for (final value in [
+      '',
+      '0',
+      '0.0',
+      '-1',
+      'N/A',
+      'NaN',
+      'Infinity',
+      '11',
+      '0.01',
+    ]) {
+      expect(label(value), 'Drama');
+      expect(label(value, genre: ''), '');
+    }
+    expect(label('7.5'), 'Drama \u00b7 \u2605 7.5');
+  });
+  test('Full HD posters widen while landscape and hero retain their size', () {
+    final layout = CatalogLayout(
+      const Size(1848, 1080),
+      TextScaler.noScaling,
+      television: true,
+    );
+    expect(layout.columns, 7);
+    expect(layout.poster, closeTo(236.29, .01));
+    expect(layout.poster / 204, inInclusiveRange(1.15, 1.18));
+    expect(layout.poster / CatalogLayout.posterRatio, closeTo(315.05, .01));
+    expect(layout.landscape, closeTo(204 * 1.7, .001));
+    expect(layout.hero, closeTo(361.8, .001));
+    expect(layout.cardHeight(layout.poster), 410);
+  });
+
+  test(
+    'responsive widths allow for title lines and zoom at larger text scales',
+    () {
+      for (final (size, tv, desktop, count) in [
+        (const Size(888, 540), true, false, 7),
+        (const Size(1208, 720), true, false, 7),
+        (const Size(318, 844), false, false, 3),
+        (const Size(672, 390), false, false, 5),
+        (const Size(812, 412), false, false, 6),
+        (const Size(720, 1024), false, false, 5),
+        (const Size(1070, 820), false, false, 6),
+        (const Size(1360, 860), false, true, 7),
+        (const Size(2160, 1080), false, true, 8),
+        (const Size(2520, 1080), false, true, 9),
+      ]) {
+        final layout = CatalogLayout(
+          size,
+          TextScaler.linear(1.3),
+          television: tv,
+          desktop: desktop,
+        );
+        expect(layout.columns, count, reason: '$size');
+        expect(
+          (layout.poster + 2 * layout.inset) * CatalogLayout.zoom,
+          lessThan(layout.posterSlot),
+        );
+        expect(
+          layout.cardHeight(layout.poster),
+          lessThanOrEqualTo(layout.rowRoom + .001),
+        );
+      }
+    },
+  );
+
   for (final type in [ContentType.movies, ContentType.series]) {
-    for (final (height, density) in [
-      (720.0, 1.0),
-      (1080.0, 1.0),
-      (2160.0, 1.0),
-      (2160.0, 3.0),
+    for (final (width, height, density, count) in [
+      (1280.0, 720.0, 1.0, 7),
+      (1920.0, 1080.0, 1.0, 7),
+      (3840.0, 2160.0, 1.0, 7),
+      (3840.0, 2160.0, 3.0, 7),
+      (390.0, 844.0, 1.0, 3),
+      (780.0, 390.0, 1.0, 5),
+      (860.0, 420.0, 1.0, 6),
+      (800.0, 1024.0, 1.0, 5),
+      (1024.0, 768.0, 1.0, 6),
     ]) {
       testWidgets(
         '$type at ${height}p density $density fits complete focused cards',
         (tester) async {
-          tester.view.physicalSize = Size(height * 16 / 9, height);
+          tester.view.physicalSize = Size(width, height);
           tester.view.devicePixelRatio = density;
           final inset = density == 1 ? 0.0 : 30.0;
           tester.view.padding = FakeViewPadding(
@@ -94,7 +216,14 @@ void main() {
           final before = tester.getRect(hero);
           expect(
             before.height,
-            closeTo((height - 2 * inset) / density * .335, 1),
+            closeTo(
+              height == 390
+                  ? 105.6
+                  : height == 420
+                  ? 135.6
+                  : (height - 2 * inset) / density * .335,
+              1,
+            ),
           );
           final viewport = tester.getRect(
             find.byKey(PageStorageKey('${type.name}-catalog-scroll')),
@@ -112,7 +241,7 @@ void main() {
                     viewport.inflate(.01).contains(r.centerRight),
               )
               .toList();
-          expect(slots.length, inInclusiveRange(7, 8));
+          expect(slots.length, count);
           expect(slots.map((r) => r.height.round()).toSet(), hasLength(1));
           void verifyFocus() {
             final card = find.byWidget(focused(tester));
@@ -137,7 +266,7 @@ void main() {
             final border = bounds(AnimatedContainer);
             expect(viewport.intersect(border), border);
             final poster = bounds(AspectRatio);
-            expect(poster.width / poster.height, closeTo(2 / 3, .001));
+            expect(poster.width / poster.height, closeTo(3 / 4, .001));
             expect(tester.getRect(hero), before);
             expect(tester.takeException(), isNull);
           }

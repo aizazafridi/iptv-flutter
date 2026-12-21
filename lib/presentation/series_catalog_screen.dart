@@ -1,4 +1,7 @@
+import '../cloud/google_tv_auth.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'catalog_background.dart';
+import 'hero_backdrop.dart';
 import 'stremora_theme.dart';
 import 'catalog_layout.dart';
 import 'poster_focus_preview.dart';
@@ -150,7 +153,8 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
   Timer? featuredTimer;
   Timer? featuredFocusTimer;
 
-  void focusTitle(ContentItem item) {
+  ContentItem? adjacent;
+  void focusTitle(ContentItem item, [ContentItem? next]) {
     selectedTitle = item.id;
     if (grid || BrowsingModeSettings.instance.lite) return;
     featuredFocusTimer?.cancel();
@@ -159,7 +163,10 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
           !grid &&
           selectedTitle == item.id &&
           featured?.id != item.id) {
-        setState(() => featured = item);
+        setState(() {
+          featured = item;
+          adjacent = next;
+        });
       }
     });
   }
@@ -174,12 +181,26 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
   Future<List<ContentItem>>? gridItems;
   int generation = 0;
   late CatalogLayout layout;
+  bool? television;
+  Future<void> detectTelevision() async {
+    try {
+      final tv = await GoogleTvAuth.channel.invokeMethod<bool>('isTV');
+      if (mounted && tv != null) setState(() => television = tv);
+    } on PlatformException {
+      // Keep the viewport fallback if device identification is unavailable.
+    } on MissingPluginException {
+      // No platform bridge in widget tests.
+    }
+  }
 
   GlobalKey<_CatalogSectionState> _rowKey(String id) =>
       _rowKeys.putIfAbsent(id, () => GlobalKey<_CatalogSectionState>());
   @override
   void initState() {
     super.initState();
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      unawaited(detectTelevision());
+    }
     ArtworkMetrics.record('catalog_open', values: {'type': widget.type.name});
     BrowsingModeSettings.instance.addListener(modeChanged);
     history.addListener(historyChanged);
@@ -206,7 +227,10 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
       final index = watching.indexWhere(
         (entry) => entry.item.id == featured?.id,
       );
-      setState(() => featured = watching[(index + 1) % watching.length].item);
+      setState(() {
+        featured = watching[(index + 1) % watching.length].item;
+        adjacent = watching[(index + 2) % watching.length].item;
+      });
     });
   }
 
@@ -336,6 +360,9 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
         if (revision == historyRevision) watching = saved;
         savedTitles = listed;
         seed = initial;
+        adjacent = watching.length > 1
+            ? watching[1].item
+            : recentItems.skip(1).firstOrNull;
         topRated = alternatives.isNotEmpty
             ? alternatives
             : rated.take(20).toList();
@@ -730,50 +757,49 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
 
   Widget header() => SizedBox(
     height: CatalogLayout.header,
-    child: Row(
-      children: [
-        const Spacer(),
-        Focus(
-          canRequestFocus: false,
-          onKeyEvent: (_, e) => headerKey(e),
-          child: Row(
-            children: [
+    child: FittedBox(
+      alignment: Alignment.centerRight,
+      fit: BoxFit.scaleDown,
+      child: Focus(
+        canRequestFocus: false,
+        onKeyEvent: (_, e) => headerKey(e),
+        child: Row(
+          children: [
+            IconButton(
+              focusNode: searchFocus,
+              tooltip: 'Search $catalogLower',
+              onPressed: search,
+              icon: const Icon(Icons.search),
+            ),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.sizeOf(context).width * .3,
+              ),
+              child: TextButton.icon(
+                focusNode: categoriesFocus,
+                onPressed: chooseCategory,
+                icon: const Icon(Icons.filter_list, size: 20),
+                label: Text(
+                  'Categories: $selectedCategoryName',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: () => showGrid(null),
+              child: Text('All $catalogName'),
+            ),
+            ...widget.headerActions,
+            if (widget.headerActions.isEmpty)
               IconButton(
-                focusNode: searchFocus,
-                tooltip: 'Search $catalogLower',
-                onPressed: search,
-                icon: const Icon(Icons.search),
+                tooltip: 'Settings',
+                onPressed: widget.onSettings,
+                icon: const Icon(Icons.settings_outlined),
               ),
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: MediaQuery.sizeOf(context).width * .3,
-                ),
-                child: TextButton.icon(
-                  focusNode: categoriesFocus,
-                  onPressed: chooseCategory,
-                  icon: const Icon(Icons.filter_list, size: 20),
-                  label: Text(
-                    'Categories: $selectedCategoryName',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ),
-              TextButton(
-                onPressed: () => showGrid(null),
-                child: Text('All $catalogName'),
-              ),
-              ...widget.headerActions,
-              if (widget.headerActions.isEmpty)
-                IconButton(
-                  tooltip: 'Settings',
-                  onPressed: widget.onSettings,
-                  icon: const Icon(Icons.settings_outlined),
-                ),
-            ],
-          ),
+          ],
         ),
-      ],
+      ),
     ),
   );
   @override
@@ -785,6 +811,12 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
           layout = CatalogLayout(
             bounds.biggest,
             MediaQuery.textScalerOf(context),
+            television: television,
+            desktop: const {
+              TargetPlatform.windows,
+              TargetPlatform.linux,
+              TargetPlatform.macOS,
+            }.contains(defaultTargetPlatform),
           );
           return buildCatalog();
         },
@@ -924,6 +956,7 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
         ambient: ambient,
         key: const ValueKey('series-featured-hero'),
         item: featured!,
+        next: adjacent,
         scale: scale,
         details: loadDetails(featured!),
         detailsFocus: detailsFocus,
@@ -1059,6 +1092,7 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
                 final restore = restoreLiteSelection;
                 restoreLiteSelection = false;
                 return LiteMediaList(
+                  title: liteSection == 'continue' ? watchingTitle : null,
                   onRemove: liteSection == 'continue'
                       ? (item) => confirmHistoryRemoval(context, history, item)
                       : null,
@@ -1273,9 +1307,8 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
       return LayoutBuilder(
         builder: (context, constraints) {
           final columns = layout.columns;
-          final tileWidth = constraints.maxWidth / columns;
           final tileHeight = layout
-              .cardHeight(tileWidth - layout.gap)
+              .cardHeight(layout.poster)
               .clamp(1.0, constraints.maxHeight);
           final spacing = 8 * layout.scale;
           final selectedIndex = restoredGridTitle == null
@@ -1420,7 +1453,7 @@ class _CatalogSection extends StatefulWidget {
   final IptvProvider provider;
   final List<WatchEntry> watching;
   final void Function(ContentItem) onOpen;
-  final ValueChanged<ContentItem>? onFocus;
+  final void Function(ContentItem, ContentItem?)? onFocus;
   final void Function(WatchEntry) onResume;
   final void Function(int, int) onMove;
   final VoidCallback onNavigation, onEmpty;
@@ -1608,11 +1641,9 @@ class _CatalogSectionState extends State<_CatalogSection>
                 verticalRevealKey: sectionRevealKey,
                 count: rows.length,
                 fitFocusedRow: true,
-                width:
-                    (widget.section.landscape
-                        ? widget.layout.landscape
-                        : widget.layout.poster) +
-                    widget.layout.gap,
+                width: widget.section.landscape
+                    ? widget.layout.landscape + widget.layout.gap
+                    : widget.layout.posterSlot,
                 height:
                     widget.layout.rowHeight(widget.section.landscape) -
                     widget.layout.heading,
@@ -1630,7 +1661,10 @@ class _CatalogSectionState extends State<_CatalogSection>
                     provider: widget.provider,
                     focusNode: node,
                     inlineExpansion: false,
-                    onFocus: () => widget.onFocus?.call(item),
+                    onFocus: () => widget.onFocus?.call(
+                      item,
+                      index + 1 < rows.length ? rows[index + 1] : null,
+                    ),
                     progress: widget.section.landscape ? entry : null,
                     onOpen: () => widget.section.landscape && entry != null
                         ? widget.onResume(entry)
@@ -1740,7 +1774,9 @@ class SeriesPosterCard extends StatelessWidget {
           final label = CatalogLabel.from(item);
           final resume = progress;
           final landscape = resume != null;
-          final available = constraints.maxWidth - metrics.gap;
+          final available = !landscape && layout != null
+              ? metrics.poster
+              : constraints.maxWidth - metrics.gap;
           final imageWidth = metrics
               .maxImageWidth(constraints.maxHeight, resume: landscape)
               .clamp(1.0, available < 1 ? 1.0 : available);
@@ -1768,8 +1804,8 @@ class SeriesPosterCard extends StatelessWidget {
           );
           return Center(
             child: AnimatedScale(
-              scale: focused
-                  ? context.skin.zoom((landscape ? 1.03 : CatalogLayout.zoom))
+              scale: focused && !landscape
+                  ? context.skin.zoom(CatalogLayout.zoom)
                   : 1,
               duration: context.skin.motion(160),
               curve: Curves.easeOutCubic,
@@ -1795,14 +1831,26 @@ class SeriesPosterCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     AspectRatio(
-                      aspectRatio: landscape ? 16 / 9 : 2 / 3,
+                      aspectRatio: landscape
+                          ? 16 / 9
+                          : CatalogLayout.posterRatio,
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(
                           context.skin.radius(7),
                         ),
                         child: landscape
-                            ? ContinueWatchingArtwork(item: item)
+                            ? ContinueWatchingArtwork(
+                                item: item,
+                                episode: resume.episode,
+                                provider: provider,
+                              )
                             : CatalogPosterArtwork(
+                                posterPixels:
+                                    (imageWidth *
+                                            MediaQuery.devicePixelRatioOf(
+                                              context,
+                                            ))
+                                        .ceil(),
                                 item: item,
                                 provider: provider,
                               ),
@@ -1824,10 +1872,13 @@ class SeriesPosterCard extends StatelessWidget {
                       ),
                     SizedBox(height: 7 * metrics.scale),
                     SizedBox(
-                      height: metrics.titleHeight,
+                      height: landscape
+                          ? metrics.lineHeight
+                          : metrics.titleHeight,
                       child: Text(
-                        label.title,
-                        maxLines: 2,
+                        landscape ? watchingTitle(item) : label.title,
+                        textAlign: TextAlign.left,
+                        maxLines: landscape ? 1 : 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: metrics.titleFont,
@@ -1859,8 +1910,22 @@ class SeriesPosterCard extends StatelessWidget {
   );
 }
 
+String catalogHeroMetadata(SeriesDetails details) {
+  final info = details.details;
+  final rating = double.tryParse(info.rating);
+  return [
+    TmdbCastService.configured.year(info) ?? '',
+    info.genre.trim(),
+    if (details.episodes.isNotEmpty)
+      '${details.episodes.map((e) => e.season).toSet().length} Seasons',
+    if (rating != null && rating.isFinite && rating >= .05 && rating <= 10)
+      '\u2605 ${rating.toStringAsFixed(1)}',
+  ].where((s) => s.isNotEmpty).join(' \u00b7 ');
+}
+
 class _FeaturedHero extends StatefulWidget {
   final AmbientArtwork ambient;
+  final ContentItem? next;
   final ContentItem item;
   final Future<SeriesDetails> details;
   final FocusNode detailsFocus;
@@ -1868,6 +1933,7 @@ class _FeaturedHero extends StatefulWidget {
   final double scale;
   const _FeaturedHero({
     required this.ambient,
+    required this.next,
     super.key,
     required this.item,
     required this.details,
@@ -1883,8 +1949,6 @@ class _FeaturedHero extends StatefulWidget {
 }
 
 class _FeaturedHeroState extends State<_FeaturedHero> {
-  Uri? arrivingLogo, arrivingBackdrop;
-  Future<Uri?>? brokenBackdrop;
   ArtworkRetryScope artworkRetries = ArtworkRetryScope();
   @override
   void dispose() {
@@ -1892,7 +1956,7 @@ class _FeaturedHeroState extends State<_FeaturedHero> {
     super.dispose();
   }
 
-  late Future<(Uri?, Uri?)> artwork = loadArtwork();
+  late Future<Uri?> logo = loadLogo();
   @override
   void didUpdateWidget(covariant _FeaturedHero oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -1902,74 +1966,21 @@ class _FeaturedHeroState extends State<_FeaturedHero> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) widget.ambient.clear();
       });
-      brokenBackdrop = null;
-      arrivingLogo = null;
-      arrivingBackdrop = null;
-      artwork = loadArtwork();
+      logo = loadLogo();
     }
   }
 
-  Widget Function(BuildContext, ImageProvider)? ambientBuilder(String url) {
-    if (context.skin.prefs['backgroundStyle'] != 'ambient') return null;
-    return (_, image) =>
-        AmbientSource(image, widget.ambient, key: ValueKey(url));
-  }
-
-  Widget recoverBackdrop(MediaDetails? info) {
-    if (info == null) return const SizedBox();
-    return FutureBuilder<Uri?>(
-      future: brokenBackdrop ??= retryArtwork<Uri?>(
-        scope: artworkRetries,
-        load: () => TmdbArtworkService.configured.detailsBackdrop(info),
-        usable: (value) => value != null,
-        active: () => mounted && widget.item.id == info.item.id,
-      ),
-      builder: (context, snapshot) => snapshot.data == null
-          ? const SizedBox()
-          : SharedArtworkImage(
-              kind: ArtworkKind.backdrop,
-              imageUrl: snapshot.data.toString(),
-              imageBuilder: ambientBuilder(snapshot.data.toString()),
-              fit: BoxFit.cover,
-              alignment: Alignment.centerRight,
-            ),
-    );
-  }
-
-  Future<(Uri?, Uri?)> loadArtwork() async {
+  Future<Uri?> loadLogo() async {
     try {
       final info = (await widget.details).details;
-      final service = TmdbArtworkService.configured;
-      final result = await Future.wait([
-        retryArtwork<Uri?>(
-          scope: artworkRetries,
-          load: () => service.titleLogo(info),
-          usable: (value) => value != null,
-          active: () => mounted && widget.item.id == info.item.id,
-        ).then((uri) {
-          if (mounted && widget.item.id == info.item.id) {
-            setState(() => arrivingLogo = uri);
-          }
-          return uri;
-        }),
-        (info.backdrop == null
-                ? retryArtwork<Uri?>(
-                    scope: artworkRetries,
-                    load: () => service.detailsBackdrop(info),
-                    usable: (value) => value != null,
-                    active: () => mounted && widget.item.id == info.item.id,
-                  )
-                : Future.value(info.backdrop))
-            .then((uri) {
-              if (mounted && widget.item.id == info.item.id) {
-                setState(() => arrivingBackdrop = uri);
-              }
-              return uri;
-            }),
-      ]);
-      return (result[0], result[1]);
+      return await retryArtwork<Uri?>(
+        scope: artworkRetries,
+        load: () => TmdbArtworkService.configured.titleLogo(info),
+        usable: (value) => value != null,
+        active: () => mounted && widget.item.id == info.item.id,
+      );
     } catch (_) {
-      return (null, null);
+      return null;
     }
   }
 
@@ -2011,39 +2022,27 @@ class _FeaturedHeroState extends State<_FeaturedHero> {
           future: widget.details,
           builder: (context, snapshot) {
             final info = snapshot.data?.details;
-            return FutureBuilder<(Uri?, Uri?)>(
-              future: artwork,
+            final metadata = snapshot.data == null
+                ? ''
+                : catalogHeroMetadata(snapshot.data!);
+            return FutureBuilder<Uri?>(
+              future: logo,
               builder: (context, images) {
-                final backdrop =
-                    images.data?.$2 ?? arrivingBackdrop ?? info?.backdrop;
                 return Stack(
                   fit: StackFit.expand,
                   children: [
-                    ColoredBox(color: context.skin.panel(0xff151d28)),
-                    if (backdrop != null)
-                      SharedArtworkImage(
-                        kind: ArtworkKind.backdrop,
-                        imageUrl: backdrop.toString(),
-                        imageBuilder: ambientBuilder(backdrop.toString()),
-                        fit: BoxFit.cover,
-                        alignment: Alignment.centerRight,
-                        errorWidget: (_, _, _) => recoverBackdrop(info),
+                    ColoredBox(color: context.skin.background),
+                    if (info != null || snapshot.hasError)
+                      HeroBackdrop(
+                        info:
+                            info ??
+                            MediaDetails(item: widget.item, synopsis: ''),
+                        next: widget.next,
+                        ambient:
+                            context.skin.prefs['backgroundStyle'] == 'ambient'
+                            ? widget.ambient
+                            : null,
                       ),
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: !context.skin.prefs.classic
-                            ? context.skin.heroGradient
-                            : LinearGradient(
-                                colors: [
-                                  context.skin.canvas(0xe60b1018),
-                                  context.skin.canvas(0xb00b1018),
-                                  context.skin.canvas(0x330b1018),
-                                  context.skin.canvas(0x000b1018),
-                                ],
-                                stops: [0, .4, .68, 1],
-                              ),
-                      ),
-                    ),
                     Padding(
                       padding: EdgeInsets.all(20 * widget.scale),
                       child: LayoutBuilder(
@@ -2057,14 +2056,18 @@ class _FeaturedHeroState extends State<_FeaturedHero> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  if ((images.data?.$1 ?? arrivingLogo) != null)
+                                  if (images.data != null)
                                     SharedArtworkImage(
-                                      imageUrl:
-                                          (images.data?.$1 ?? arrivingLogo)
-                                              .toString(),
+                                      imageUrl: images.data.toString(),
                                       kind: ArtworkKind.logo,
-                                      height: 54 * widget.scale,
-                                      width: 300 * widget.scale,
+                                      height: (60 * widget.scale).clamp(
+                                        36.0,
+                                        108.0,
+                                      ),
+                                      width: (320 * widget.scale).clamp(
+                                        192.0,
+                                        600.0,
+                                      ),
                                       alignment: Alignment.centerLeft,
                                       fit: BoxFit.contain,
                                       errorWidget: (_, _, _) => Text(
@@ -2087,24 +2090,11 @@ class _FeaturedHeroState extends State<_FeaturedHero> {
                                         fontWeight: FontWeight.w600,
                                       ),
                                     ),
-                                  if (info != null)
+                                  if (metadata.isNotEmpty)
                                     Padding(
                                       padding: const EdgeInsets.only(top: 8),
                                       child: Text(
-                                        [
-                                          TmdbCastService.configured.year(
-                                                info,
-                                              ) ??
-                                              '',
-                                          info.genre,
-                                          if (snapshot
-                                              .data!
-                                              .episodes
-                                              .isNotEmpty)
-                                            '${snapshot.data!.episodes.map((e) => e.season).toSet().length} Seasons',
-                                          if (info.rating.isNotEmpty)
-                                            '\u2605 ${double.tryParse(info.rating)?.toStringAsFixed(1) ?? info.rating}',
-                                        ].where((s) => s.isNotEmpty).join(' \u00b7 '),
+                                        metadata,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(

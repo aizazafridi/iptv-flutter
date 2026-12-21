@@ -21,11 +21,13 @@ class CatalogPosterArtwork extends StatefulWidget {
   final ContentItem item;
   final TmdbArtworkService? service;
   final IptvProvider? provider;
+  final int? posterPixels;
   const CatalogPosterArtwork({
     super.key,
     required this.item,
     this.service,
     this.provider,
+    this.posterPixels,
   });
   @override
   State<CatalogPosterArtwork> createState() => _CatalogPosterArtworkState();
@@ -139,6 +141,10 @@ class _CatalogPosterArtworkState extends State<CatalogPosterArtwork> {
               ? placeholder()
               : SharedArtworkImage(
                   kind: ArtworkKind.poster,
+                  posterPixels: widget.posterPixels,
+                  alignment: widget.posterPixels == null
+                      ? Alignment.center
+                      : const Alignment(0, -.16),
                   imageUrl: snapshot.data.toString(),
                   fit: BoxFit.cover,
                   width: double.infinity,
@@ -162,6 +168,10 @@ class _CatalogPosterArtworkState extends State<CatalogPosterArtwork> {
       }
       return SharedArtworkImage(
         kind: ArtworkKind.poster,
+        posterPixels: widget.posterPixels,
+        alignment: widget.posterPixels == null
+            ? Alignment.center
+            : const Alignment(0, -.16),
         imageUrl: image.toString(),
         fit: BoxFit.cover,
         width: double.infinity,

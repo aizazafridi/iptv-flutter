@@ -1292,6 +1292,7 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
                       ),
                     )
                   : LiteMediaList(
+                      title: watchingTitle,
                       onRemove: (item) =>
                           confirmHistoryRemoval(context, history, item),
                       items: entries.map((e) => e.item).toList(),
@@ -1348,7 +1349,7 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
             )
           else
             SizedBox(
-              height: 160,
+              height: _DashboardTitleCard.rowHeight(context),
               child: ListView.separated(
                 key: const PageStorageKey('dashboard-history'),
                 scrollCacheExtent: ScrollCacheExtent.pixels(64),
@@ -1383,6 +1384,8 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
                       return KeyEventResult.ignored;
                     },
                     child: _DashboardTitleCard(
+                      provider: provider,
+                      episode: entry.episode,
                       onInitialLoad: widget.startup?.track,
                       key: ValueKey('${entry.item.type}:${entry.item.id}'),
                       item: entry.item,
@@ -1682,6 +1685,22 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
 
 /// Focus effects are local: dashboard, EPG requests and artwork stay stable.
 class _DashboardTitleCard extends StatefulWidget {
+  static const width = 220.0;
+  static double rowHeight(BuildContext context) {
+    final text = MediaQuery.textScalerOf(context);
+    // Row padding, card insets, progress, gaps and two single-line captions.
+    return 10 +
+        8 +
+        (width - 8) * 9 / 16 +
+        8 +
+        7 +
+        3 +
+        (text.scale(14) * 1.4).ceil() +
+        (text.scale(11) * 1.4).ceil();
+  }
+
+  final IptvProvider provider;
+  final Episode? episode;
   final ContentItem item;
   final String metadata;
   final double? progress;
@@ -1689,6 +1708,8 @@ class _DashboardTitleCard extends StatefulWidget {
   final VoidCallback? onRemove;
   final ValueChanged<Future<Object?>>? onInitialLoad;
   const _DashboardTitleCard({
+    required this.provider,
+    required this.episode,
     this.onInitialLoad,
     super.key,
     required this.item,
@@ -1712,97 +1733,100 @@ class _DashboardTitleCardState extends State<_DashboardTitleCard> {
           child: card(context),
         );
   Widget card(BuildContext context) => SizedBox(
-    width: 220,
-    child: AnimatedScale(
-      alignment: Alignment.centerLeft,
-      scale: focused && !MediaQuery.disableAnimationsOf(context)
-          ? context.skin.zoom(1.04)
-          : 1,
+    width: _DashboardTitleCard.width,
+    child: AnimatedContainer(
       duration: context.skin.motion(240),
       curve: Curves.easeOutCubic,
-      child: AnimatedContainer(
-        duration: context.skin.motion(240),
-        curve: Curves.easeOutCubic,
-        padding: const EdgeInsets.all(3),
-        decoration: BoxDecoration(
-          boxShadow: context.skin.shadow(focused),
-          color: focused
-              ? context.skin.active(const Color(0xff293d54))
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(context.skin.radius(12)),
-          border: Border.all(
-            color: focused ? context.skin.accent : Colors.transparent,
-          ),
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        boxShadow: context.skin.shadow(focused),
+        color: focused
+            ? context.skin.active(const Color(0xff293d54))
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(context.skin.radius(12)),
+        border: Border.all(
+          color: focused ? context.skin.accent : Colors.transparent,
         ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(context.skin.radius(10)),
-            onTap: widget.onTap,
-            onLongPress: widget.onRemove,
-            onFocusChange: (value) {
-              setState(() => focused = value);
-              if (value) {
-                final scrollable = Scrollable.maybeOf(
-                  context,
-                  axis: Axis.horizontal,
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(context.skin.radius(10)),
+          onTap: widget.onTap,
+          onLongPress: widget.onRemove,
+          onFocusChange: (value) {
+            setState(() => focused = value);
+            if (value) {
+              final scrollable = Scrollable.maybeOf(
+                context,
+                axis: Axis.horizontal,
+              );
+              final vertical = Scrollable.maybeOf(context, axis: Axis.vertical);
+              final renderObject = context.findRenderObject();
+              if (renderObject != null) {
+                vertical?.position.ensureVisible(
+                  renderObject,
+                  alignmentPolicy:
+                      ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+                  duration: const Duration(milliseconds: 240),
+                  curve: Curves.easeOutCubic,
                 );
-                final renderObject = context.findRenderObject();
-                if (scrollable != null && renderObject != null) {
-                  scrollable.position.ensureVisible(
-                    renderObject,
-                    alignment: .35,
-                    duration: const Duration(milliseconds: 240),
-                    curve: Curves.easeOutCubic,
-                  );
-                }
+                scrollable?.position.ensureVisible(
+                  renderObject,
+                  alignment: .35,
+                  duration: const Duration(milliseconds: 240),
+                  curve: Curves.easeOutCubic,
+                );
               }
-            },
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(context.skin.radius(8)),
-                  child: SizedBox(
-                    width: 212,
-                    height: 86,
-                    child: ContinueWatchingArtwork(
-                      item: widget.item,
-                      onInitialLoad: widget.onInitialLoad,
-                    ),
+            }
+          },
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(context.skin.radius(8)),
+                child: AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: ContinueWatchingArtwork(
+                    item: widget.item,
+                    episode: widget.episode,
+                    provider: widget.provider,
+                    onInitialLoad: widget.onInitialLoad,
                   ),
                 ),
-                if (widget.progress != null) ...[
-                  const SizedBox(height: 5),
-                  LinearProgressIndicator(
-                    value: widget.progress,
-                    minHeight: 3,
-                    color: context.skin.accent,
-                    backgroundColor: context.skin.ink(Colors.white12),
-                  ),
-                ],
-                const SizedBox(height: 7),
-                Text(
-                  widget.item.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  widget.metadata,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: context.skin.ink(Colors.white60),
-                  ),
+              ),
+              if (widget.progress != null) ...[
+                const SizedBox(height: 5),
+                LinearProgressIndicator(
+                  value: widget.progress,
+                  minHeight: 3,
+                  color: context.skin.accent,
+                  backgroundColor: context.skin.ink(Colors.white12),
                 ),
               ],
-            ),
+              const SizedBox(height: 7),
+              Text(
+                watchingTitle(widget.item),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 14,
+                  height: 1.3,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                widget.metadata,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11,
+                  height: 1.3,
+                  color: context.skin.ink(Colors.white60),
+                ),
+              ),
+            ],
           ),
         ),
       ),

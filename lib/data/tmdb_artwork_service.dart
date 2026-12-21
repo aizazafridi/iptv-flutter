@@ -98,6 +98,57 @@ class TmdbArtworkService {
     }
   }
 
+  // The logo and hero need the same images endpoint. Keep only a small
+  // number of responses and allow a failed lookup to be tried again.
+  final _imageLists = BoundedCache<String, Future<Map<String, dynamic>>>(8);
+  Future<Map<String, dynamic>> _images(String kind, int id) {
+    final path = '/$kind/$id/images';
+    return _imageLists[path] ??= client
+        .request(path, {'include_image_language': 'en,null'})
+        .catchError((Object error) {
+          _imageLists.remove(path);
+          throw error;
+        });
+  }
+
+  final _heroes = BoundedCache<String, Future<HeroArtwork>>(32);
+  Future<HeroArtwork> heroArtwork(MediaDetails info) async {
+    if (BrowsingModeSettings.instance.lite || !client.enabled) {
+      return const HeroArtwork();
+    }
+    try {
+      final provided = info.tmdbId ?? info.item.tmdbId;
+      final id = provided != null && provided > 0
+          ? provided
+          : await client.movieId(info);
+      if (id == null || id <= 0) return const HeroArtwork();
+      final kind = info.item.type == ContentType.series ? 'tv' : 'movie';
+      final key = '/$kind/$id';
+      return await (_heroes[key] ??= _loadHero(kind, id, key));
+    } catch (_) {
+      return const HeroArtwork();
+    }
+  }
+
+  Future<HeroArtwork> _loadHero(String kind, int id, String key) async {
+    Future<Map<String, dynamic>> optional(
+      Future<Map<String, dynamic>> request,
+    ) async {
+      try {
+        return await request.timeout(const Duration(seconds: 3));
+      } catch (_) {
+        _heroes.remove(key);
+        return {};
+      }
+    }
+
+    final responses = await Future.wait([
+      optional(client.request(key)),
+      optional(_images(kind, id)),
+    ]);
+    return HeroArtwork.fromTmdb(responses.first, responses.last);
+  }
+
   Future<Uri?> titleLogo(MediaDetails info) {
     if (BrowsingModeSettings.instance.lite || !client.enabled) {
       return Future.value(null);
@@ -134,9 +185,7 @@ class TmdbArtworkService {
       final id = await client.movieId(info);
       if (id == null) return null;
       final kind = info.item.type == ContentType.series ? 'tv' : 'movie';
-      final data = await client.request('/$kind/$id/images', {
-        'include_image_language': 'en,null',
-      });
+      final data = await _images(kind, id);
       final logos = (data['logos'] as List? ?? [])
           .whereType<Map>()
           .where(
@@ -386,5 +435,52 @@ class TmdbArtworkService {
       debugPrint('TMDB backdrop unavailable; using the full poster.');
       return null;
     }
+  }
+}
+
+class HeroArtwork {
+  final List<String> paths;
+  final String? poster;
+  const HeroArtwork({this.paths = const [], this.poster});
+
+  factory HeroArtwork.fromTmdb(Map details, Map images) {
+    String? valid(Object? path) =>
+        path is String &&
+            RegExp(
+              r'^/[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp)$',
+              caseSensitive: false,
+            ).hasMatch(path)
+        ? path
+        : null;
+    final primary = valid(details['backdrop_path']);
+    final plain = <String>{}, localized = <String>{};
+    var primaryListed = false;
+    final rows = images['backdrops'];
+    if (rows is List) {
+      for (final row in rows.whereType<Map>()) {
+        final path = valid(row['file_path']);
+        if (path == null) continue;
+        if (path == primary) primaryListed = true;
+        final width = row['width'], height = row['height'];
+        if (width is num &&
+            height is num &&
+            (height < 90 || width < 160 || width <= height)) {
+          continue;
+        }
+        (row['iso_639_1'] == null ? plain : localized).add(path);
+      }
+    }
+    // TMDB's language-neutral flag is the available proxy for text-free art.
+    // A missing dimensions record is checked against the actual image header.
+    return HeroArtwork(
+      paths: [
+        if (primary != null && (!primaryListed || plain.remove(primary)))
+          primary,
+        ...plain.take(2),
+        if (localized.remove(primary)) primary!,
+        ...localized.take(2),
+      ].take(3).toList(),
+      poster: valid(details['poster_path']),
+    );
   }
 }

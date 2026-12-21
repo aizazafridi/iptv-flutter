@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -25,30 +26,13 @@ class AmbientArtwork extends ValueNotifier<ui.Image?> {
     try {
       final tiny = await boundary.toImage(pixelRatio: 48 / boundary.size.width);
       try {
-        final recorder = ui.PictureRecorder();
-        final canvas = Canvas(recorder);
-        canvas.drawImage(
-          tiny,
-          Offset.zero,
-          Paint()
-            ..imageFilter = ui.ImageFilter.blur(
-              sigmaX: 4,
-              sigmaY: 4,
-              tileMode: TileMode.clamp,
-            ),
-        );
-        final picture = recorder.endRecording();
-        try {
-          final next = await picture.toImage(tiny.width, tiny.height);
-          if (ticket != _generation) {
-            next.dispose();
-            return;
-          }
-          value?.dispose();
-          value = next;
-        } finally {
-          picture.dispose();
+        final next = await blurredThumbnail(tiny);
+        if (ticket != _generation) {
+          next.dispose();
+          return;
         }
+        value?.dispose();
+        value = next;
       } finally {
         tiny.dispose();
       }
@@ -58,45 +42,63 @@ class AmbientArtwork extends ValueNotifier<ui.Image?> {
   }
 }
 
+/// Rasterize the blur once at thumbnail resolution, never at TV resolution.
+Future<ui.Image> blurredThumbnail(ui.Image image) async {
+  final scale = 64 / math.max(image.width, image.height);
+  final w = math.max(1, (image.width * scale).round());
+  final h = math.max(1, (image.height * scale).round());
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder);
+  final bounds = Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble());
+  canvas.saveLayer(
+    bounds,
+    Paint()
+      ..imageFilter = ui.ImageFilter.blur(
+        sigmaX: 4,
+        sigmaY: 4,
+        tileMode: TileMode.clamp,
+      ),
+  );
+  canvas.drawImageRect(
+    image,
+    Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+    bounds,
+    Paint()..filterQuality = FilterQuality.low,
+  );
+  canvas.restore();
+  final picture = recorder.endRecording();
+  try {
+    return await picture.toImage(w, h);
+  } finally {
+    picture.dispose();
+  }
+}
+
 class AmbientSource extends StatefulWidget {
-  final ImageProvider provider;
+  final Widget child;
   final AmbientArtwork target;
-  const AmbientSource(this.provider, this.target, {super.key});
+  const AmbientSource(this.target, {required this.child, super.key});
   @override
   State<AmbientSource> createState() => _AmbientSourceState();
 }
 
 class _AmbientSourceState extends State<AmbientSource> {
   final boundary = GlobalKey();
-  bool scheduled = false;
   @override
-  Widget build(BuildContext context) => RepaintBoundary(
-    key: boundary,
-    child: Image(
-      image: widget.provider,
-      fit: BoxFit.cover,
-      alignment: Alignment.centerRight,
-      frameBuilder: (context, child, frame, sync) {
-        if (frame != null && !scheduled) {
-          scheduled = true;
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted ||
-                !context.mounted ||
-                !TickerMode.valuesOf(context).enabled) {
-              return;
-            }
-            final box = boundary.currentContext?.findRenderObject();
-            if (box is RenderRepaintBoundary &&
-                box.hasSize &&
-                !box.size.isEmpty) {
-              widget.target.sample(box);
-            }
-          });
-        }
-        return child;
-      },
-    ),
-  );
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !TickerMode.valuesOf(context).enabled) return;
+      final box = boundary.currentContext?.findRenderObject();
+      if (box is RenderRepaintBoundary && box.hasSize && !box.size.isEmpty) {
+        widget.target.sample(box);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      RepaintBoundary(key: boundary, child: widget.child);
 }
 
 class CatalogBackground extends StatelessWidget {

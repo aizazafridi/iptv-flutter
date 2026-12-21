@@ -18,7 +18,7 @@ class CategoryCardRow extends StatefulWidget {
   final FocusNode? entryFocusNode;
   final FocusNode Function(int)? itemFocusNode;
   final Widget? headerAction;
-  final Widget Function(ContentItem item)? itemAction;
+  final Widget Function(ContentItem item)? itemAction, itemContent;
   final Future<List<ContentItem>> Function(bool refresh) load;
   final VoidCallback onMore;
   final void Function(ContentItem) onOpen;
@@ -32,6 +32,7 @@ class CategoryCardRow extends StatefulWidget {
     this.itemFocusNode,
     this.headerAction,
     this.itemAction,
+    this.itemContent,
     required this.load,
     required this.onMore,
     required this.onOpen,
@@ -220,33 +221,37 @@ class _CategoryCardRowState extends State<CategoryCardRow> {
                                 revealOnFocus: false,
                                 focusNode: widget.itemFocusNode?.call(index),
                                 onTap: () => widget.onOpen(item),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Expanded(
-                                      child: SizedBox(
-                                        width: double.infinity,
-                                        child: item.type == ContentType.live
-                                            ? ChannelLogo(item.artwork)
-                                            : Artwork(item.artwork),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 10),
-                                    Row(
+                                stableSize: widget.itemContent != null,
+                                child:
+                                    widget.itemContent?.call(item) ??
+                                    Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
                                         Expanded(
-                                          child: Text(
-                                            item.name,
-                                            maxLines: 2,
-                                            overflow: TextOverflow.ellipsis,
+                                          child: SizedBox(
+                                            width: double.infinity,
+                                            child: item.type == ContentType.live
+                                                ? ChannelLogo(item.artwork)
+                                                : Artwork(item.artwork),
                                           ),
                                         ),
-                                        if (widget.itemAction != null)
-                                          widget.itemAction!(item),
+                                        const SizedBox(height: 10),
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                item.name,
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                            if (widget.itemAction != null)
+                                              widget.itemAction!(item),
+                                          ],
+                                        ),
                                       ],
                                     ),
-                                  ],
-                                ),
                               ),
                             );
                           },

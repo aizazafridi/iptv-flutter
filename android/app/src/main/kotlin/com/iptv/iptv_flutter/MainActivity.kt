@@ -39,6 +39,13 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "streamora/artwork")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "limitedMemory") {
+                    val manager = getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+                    result.success(manager.isLowRamDevice || manager.memoryClass <= 128)
+                } else result.notImplemented()
+            }
         driveAuthorization = DriveAuthorization(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "streamora/recordings")
             .setMethodCallHandler { call, result ->

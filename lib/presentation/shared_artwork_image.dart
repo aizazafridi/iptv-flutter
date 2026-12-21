@@ -16,6 +16,7 @@ class SharedArtworkImage extends StatefulWidget {
   final Widget Function(BuildContext, String, Object)? errorWidget;
   final Widget Function(BuildContext, ImageProvider)? imageBuilder;
   final ArtworkKind kind;
+  final int? posterPixels;
   final ArtworkPriority? priority;
   const SharedArtworkImage({
     super.key,
@@ -28,6 +29,7 @@ class SharedArtworkImage extends StatefulWidget {
     this.errorWidget,
     this.imageBuilder,
     this.kind = ArtworkKind.poster,
+    this.posterPixels,
     this.priority,
   });
   @override
@@ -74,7 +76,11 @@ class _SharedArtworkImageState extends State<SharedArtworkImage> {
   }
 
   ArtworkKind get kind => widget.kind;
-  String get url => ArtworkRepository.variant(widget.imageUrl, kind);
+  String get url => ArtworkRepository.variant(
+    widget.imageUrl,
+    kind,
+    posterPixels: widget.posterPixels,
+  );
   @override
   void initState() {
     super.initState();
@@ -96,7 +102,9 @@ class _SharedArtworkImageState extends State<SharedArtworkImage> {
   @override
   void didUpdateWidget(covariant SharedArtworkImage old) {
     super.didUpdateWidget(old);
-    if (old.imageUrl != widget.imageUrl || old.kind != widget.kind) {
+    if (old.imageUrl != widget.imageUrl ||
+        old.kind != widget.kind ||
+        old.posterPixels != widget.posterPixels) {
       retryTimer?.cancel();
       retryTimer = null;
       retryAttempt = 0;
@@ -233,7 +241,7 @@ class _SharedArtworkImageState extends State<SharedArtworkImage> {
       builder: (context, constraints) {
         final dpr = MediaQuery.devicePixelRatioOf(context);
         final budget = switch (kind) {
-          ArtworkKind.poster => 200,
+          ArtworkKind.poster => widget.posterPixels == null ? 200 : 500,
           ArtworkKind.cast => 96,
           ArtworkKind.episode => 320,
           ArtworkKind.backdrop => 960,

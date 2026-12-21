@@ -215,7 +215,7 @@ class ArtworkRepository extends CacheManager with ImageCacheManager {
 
   /// Preserve complete identity (including auth/signed query) in cache keys. No account-crossing normalization.
   static String cacheKey(String url) => url;
-  static String variant(String url, ArtworkKind kind) {
+  static String variant(String url, ArtworkKind kind, {int? posterPixels}) {
     final uri = Uri.tryParse(url);
     if (uri == null ||
         uri.host != 'image.tmdb.org' ||
@@ -225,7 +225,11 @@ class ArtworkRepository extends CacheManager with ImageCacheManager {
       return url;
     }
     final width = switch (kind) {
-      ArtworkKind.poster => 'w185',
+      ArtworkKind.poster => switch (posterPixels ?? 0) {
+        > 342 => 'w500',
+        > 185 => 'w342',
+        _ => 'w185',
+      },
       ArtworkKind.cast => 'w185',
       ArtworkKind.episode => 'w300',
       ArtworkKind.backdrop => 'w1280',

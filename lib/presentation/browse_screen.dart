@@ -16,6 +16,7 @@ import '../application/my_list.dart';
 import '../application/category_locks.dart';
 import '../data/locked_provider.dart';
 import 'category_card_row.dart';
+import 'continue_watching_artwork.dart';
 import '../domain/iptv_provider.dart';
 import '../domain/models.dart';
 import 'details_screen.dart';
@@ -404,13 +405,54 @@ class _BrowseScreenState extends State<BrowseScreen> {
       widget.provider is LockedProvider
       ? (widget.provider as LockedProvider).visibleSavedItems(rows)
       : locks.visibleItems(rows);
-  Future<List<ContentItem>> visibleHistoryItems(List<ContentItem> rows) =>
-      widget.provider is LockedProvider
-      ? (widget.provider as LockedProvider).visibleSavedItems(
-          rows,
-          excludeConfiguredLocks: true,
-        )
-      : locks.visibleItems(rows, excludeConfiguredLocks: true);
+  final _progress = <String, WatchEntry>{};
+  Future<List<ContentItem>> visibleHistoryItems(List<ContentItem> rows) async {
+    final entries = await history.entries();
+    _progress.clear();
+    for (final entry in entries) {
+      if (entry.item.type == widget.type) {
+        _progress.putIfAbsent(entry.item.id, () => entry);
+      }
+    }
+    return widget.provider is LockedProvider
+        ? (widget.provider as LockedProvider).visibleSavedItems(
+            rows,
+            excludeConfiguredLocks: true,
+          )
+        : locks.visibleItems(rows, excludeConfiguredLocks: true);
+  }
+
+  Widget watchingContent(ContentItem item) {
+    final entry = _progress[item.id];
+    final episode = entry?.episode;
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AspectRatio(
+          aspectRatio: 16 / 9,
+          child: ContinueWatchingArtwork(
+            item: item,
+            provider: widget.provider,
+            episode: episode,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text(watchingTitle(item), maxLines: 1, overflow: TextOverflow.ellipsis),
+        if (entry != null)
+          Text(
+            [
+              if (episode != null) 'S${episode.season} E${episode.number}',
+              entry.remainingLabel,
+            ].join(' \u00b7 '),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+      ],
+    );
+  }
+
   void historyChanged() {
     if (!mounted) return;
     setState(() {
@@ -724,6 +766,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
         onEmpty: () => emptyRowReady(rowIndex),
         key: ValueKey('continue-row:$historyRevision'),
         title: 'Continue watching',
+        itemContent: watchingContent,
         load: (_) =>
             initialContinue ??
             history.items(widget.type).then(visibleHistoryItems),
@@ -928,31 +971,34 @@ class _BrowseScreenState extends State<BrowseScreen> {
                       return FocusCard(
                         autofocus: index == 0,
                         onTap: () => openItem(item),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: SizedBox(
-                                width: double.infinity,
-                                child: item.type == ContentType.live
-                                    ? ChannelLogo(item.artwork)
-                                    : Artwork(item.artwork),
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    item.name,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
+                        stableSize: showingContinue,
+                        child: showingContinue
+                            ? watchingContent(item)
+                            : Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(
+                                    child: SizedBox(
+                                      width: double.infinity,
+                                      child: item.type == ContentType.live
+                                          ? ChannelLogo(item.artwork)
+                                          : Artwork(item.artwork),
+                                    ),
                                   ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
+                                  const SizedBox(height: 12),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          item.name,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
                       );
                     },
                   );

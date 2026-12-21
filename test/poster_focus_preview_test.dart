@@ -175,7 +175,7 @@ void main() {
     BrowsingModeSettings.instance.mode = BrowsingMode.premium;
   });
   testWidgets(
-    'Movies grid loads focused information once, opens details and restores the exact poster',
+    'Movies grid keeps the hero hidden, opens details and restores the exact poster',
     (tester) async {
       FlutterSecureStorage.setMockInitialValues({});
       final provider = MovieProvider();
@@ -205,7 +205,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pumpAndSettle();
       expect(provider.movieDetails, lessThanOrEqualTo(metadataCalls + 1));
-      expect(find.text('Movie synopsis'), findsOneWidget);
+      expect(find.text('Movie synopsis'), findsNothing);
+      expect(find.byKey(const ValueKey('series-featured-hero')), findsNothing);
+      expect(original?.debugLabel, startsWith('catalog grid '));
       final loadedCalls = provider.movieDetails;
       await tester.pump(const Duration(milliseconds: 600));
       expect(provider.movieDetails, loadedCalls);
