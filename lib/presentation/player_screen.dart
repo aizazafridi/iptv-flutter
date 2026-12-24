@@ -48,6 +48,10 @@ import '../playback/playback_engine.dart';
 import '../playback/live_stream_recovery.dart';
 import '../playback/media_kit_engine.dart';
 
+import '../core/device/device_classifier.dart';
+import 'mobile/mobile_live.dart';
+part 'mobile/mobile_player.dart';
+
 class PlayerScreen extends StatefulWidget {
   final bool liveTvMode, initialChannelPicker, initialGuide, initialFullscreen;
   final PlaybackSource source;
@@ -858,10 +862,11 @@ class _PlayerScreenState extends State<PlayerScreen>
                 : 'Try alternate stream / quality',
           ),
         ),
-      OutlinedButton(
-        onPressed: showPlaybackDiagnostics,
-        child: const Text('Diagnostics'),
-      ),
+      if (!source.isLive)
+        OutlinedButton(
+          onPressed: showPlaybackDiagnostics,
+          child: const Text('Diagnostics'),
+        ),
       TextButton(onPressed: confirmLiveExit, child: const Text('Back')),
     ],
   );
@@ -2388,10 +2393,11 @@ class _PlayerScreenState extends State<PlayerScreen>
         });
       }
     }
+    if (TouchScope.of(context)) return buildPlayer(context, touch: true);
     return TooltipVisibility(visible: false, child: buildPlayer(context));
   }
 
-  Widget buildPlayer(BuildContext context) => PopScope(
+  Widget buildPlayer(BuildContext context, {bool touch = false}) => PopScope(
     canPop: exitingPlayer,
     onPopInvokedWithResult: (didPop, result) {
       if (didPop) {
@@ -2403,7 +2409,11 @@ class _PlayerScreenState extends State<PlayerScreen>
         handlePlayerBack();
       }
     },
-    child: CallbackShortcuts(
+    child: touch ? _MobilePlayer(player: this) : standardPlayer(context),
+  );
+
+  Widget standardPlayer(BuildContext context) {
+    return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.space): () => togglePlayback(),
         if (source.isLive)
@@ -3343,15 +3353,6 @@ class _PlayerScreenState extends State<PlayerScreen>
                                                   ),
                                                 ),
                                               ),
-                                            if (source.isLive)
-                                              IconButton(
-                                                tooltip: 'Diagnostics',
-                                                icon: const Icon(
-                                                  Icons.info_outline,
-                                                ),
-                                                onPressed:
-                                                    showPlaybackDiagnostics,
-                                              ),
                                           ],
                                         ),
                                       ),
@@ -3531,7 +3532,6 @@ class _PlayerScreenState extends State<PlayerScreen>
                           captionsEnabled: liveCaptions.enabled,
                           captionFocus: liveCaptionFocus,
                           onGuide: showEpg,
-                          onDiagnostics: showPlaybackDiagnostics,
                           onActivity: revealControls,
                           onOverlayOpened: () => controlsTimer?.cancel(),
                           onAspect: engine is VideoDisplayEngine
@@ -3606,6 +3606,6 @@ class _PlayerScreenState extends State<PlayerScreen>
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }

@@ -29,6 +29,7 @@ class DriveAuthorization(private val activity: Activity, messenger: BinaryMessen
                 "isTV" -> result.success(
                     activity.getSystemService(UiModeManager::class.java).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
                         activity.packageManager.hasSystemFeature("android.software.leanback") ||
+                        activity.packageManager.hasSystemFeature("android.hardware.type.television") ||
                         (Build.MANUFACTURER.equals("Amazon", true) && Build.MODEL.startsWith("AFT"))
                 )
                 "authorize" -> if (pending != null) result.error("busy", null, null) else {

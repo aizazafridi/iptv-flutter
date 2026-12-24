@@ -1,9 +1,12 @@
+import '../core/device/device_classifier.dart';
 import 'stremora_theme.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../domain/models.dart';
 import 'profile_avatar.dart';
+
+part 'mobile/mobile_profiles.dart';
 
 class ProfileSelectionScreen extends StatefulWidget {
   final List<AccountProfile> profiles;
@@ -90,7 +93,9 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
+  Widget build(BuildContext context) =>
+      TouchScope.of(context) ? touchProfiles() : standardProfiles();
+  Widget standardProfiles() => DecoratedBox(
     decoration: context.skin.page(0xff0d111b),
     child: SafeArea(
       child: Stack(

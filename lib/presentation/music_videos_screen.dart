@@ -1,3 +1,4 @@
+import '../core/device/device_classifier.dart';
 import 'stremora_theme.dart';
 import 'package:flutter/services.dart';
 import 'media_horizontal_rail.dart';
@@ -7,6 +8,8 @@ import '../application/music_library.dart';
 import '../application/browsing_mode.dart';
 import 'shared_artwork_image.dart';
 import 'trailer_screen.dart';
+
+part 'mobile/mobile_music.dart';
 
 const musicCategories = <String, String>{
   'Trending': '',
@@ -302,6 +305,7 @@ class MusicVideosScreenState extends State<MusicVideosScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (TouchScope.of(context)) return touchMusic();
     final lite = BrowsingModeSettings.instance.lite;
     return Scaffold(
       backgroundColor: context.skin.canvas(0xff090d14),

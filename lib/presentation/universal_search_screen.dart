@@ -1,3 +1,4 @@
+import '../core/device/device_classifier.dart';
 import 'stremora_theme.dart';
 import '../data/artwork_repository.dart';
 import 'shared_artwork_image.dart';
@@ -16,6 +17,8 @@ import 'profile_avatar.dart';
 import 'lite_media_list.dart';
 import 'media_horizontal_rail.dart';
 import 'series_catalog_screen.dart';
+
+part 'mobile/mobile_search.dart';
 
 class UniversalSearchScreen extends StatefulWidget {
   final IptvProvider provider;
@@ -223,6 +226,7 @@ class _UniversalSearchScreenState extends State<UniversalSearchScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (TouchScope.of(context)) return touchSearch(context);
     final lite = BrowsingModeSettings.instance.lite;
     final keyboardOpen = editing && MediaQuery.viewInsetsOf(context).bottom > 0;
     final rows = keyboardOpen

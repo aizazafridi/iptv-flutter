@@ -1,3 +1,4 @@
+import '../core/device/device_classifier.dart';
 import 'stremora_theme.dart';
 import 'dart:async';
 import 'dart:io';
@@ -19,6 +20,8 @@ import 'smooth_page_route.dart';
 import 'title_access.dart';
 import 'lock_password_dialog.dart';
 import 'widgets.dart';
+
+part 'mobile/mobile_recordings.dart';
 
 class RecordingsLibraryScreen extends StatefulWidget {
   final IptvProvider provider;
@@ -657,6 +660,7 @@ class _RecordingsLibraryScreenState extends State<RecordingsLibraryScreen> {
     );
   }
 
+  void refreshSearch() => setState(() {});
   Widget libraryView() {
     final category = CategoryLocks.recordingsCategory(ContentType.live);
     if (locks.hidden(category) ||
@@ -683,6 +687,7 @@ class _RecordingsLibraryScreenState extends State<RecordingsLibraryScreen> {
       ),
       search.text,
     );
+    if (TouchScope.of(context)) return touchRecordings(rows, numbers, used);
     final compact = MediaQuery.sizeOf(context).width < 660;
     final nested =
         group != null ||

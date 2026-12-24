@@ -39,6 +39,22 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "streamora/touch").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "canPip" -> result.success(Build.VERSION.SDK_INT >= 26 &&
+                    packageManager.hasSystemFeature("android.software.picture_in_picture"))
+                "pip" -> result.success(Build.VERSION.SDK_INT >= 26 && runCatching {
+                    enterPictureInPictureMode(android.app.PictureInPictureParams.Builder().build())
+                }.getOrDefault(false))
+                "brightness" -> {
+                    val attrs = window.attributes
+                    attrs.screenBrightness = (call.arguments as Number).toFloat()
+                    window.attributes = attrs
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "streamora/artwork")
             .setMethodCallHandler { call, result ->
                 if (call.method == "limitedMemory") {

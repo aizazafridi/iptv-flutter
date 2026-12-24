@@ -1,3 +1,4 @@
+import '../core/device/device_classifier.dart';
 import 'stremora_theme.dart';
 import 'cinematic_movie_details.dart' show CastCreditCard;
 import '../data/tmdb_cast_service.dart' show MovieCredit;
@@ -21,6 +22,8 @@ import 'trailer_screen.dart';
 import 'details_screen.dart';
 import 'title_access.dart';
 import 'smooth_page_route.dart';
+
+part 'mobile/mobile_trailers.dart';
 
 class TrailersScreen extends StatefulWidget {
   final VoidCallback? onNavigation;
@@ -450,7 +453,10 @@ class TrailersScreenState extends State<TrailersScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) =>
+      TouchScope.of(context) ? touchTrailers() : standardTrailers(context);
+
+  Widget standardTrailers(BuildContext context) => Scaffold(
     backgroundColor: context.skin.canvas(0xff08111c),
     appBar: AppBar(
       backgroundColor: context.skin.canvas(0xff08111c),

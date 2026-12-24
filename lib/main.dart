@@ -1,3 +1,4 @@
+import 'core/device/device_classifier.dart';
 import 'presentation/stremora_theme.dart';
 import 'cloud/cloud_sync.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -17,6 +18,7 @@ import 'presentation/focus_tooltips.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  final presentation = await DeviceClassifier.initialize();
   MediaKit.ensureInitialized();
   ArtworkMetrics.install();
   LicenseRegistry.addLicense(() async* {
@@ -24,8 +26,9 @@ Future<void> main() async {
       'Roboto',
     ], await rootBundle.loadString('assets/fonts/OFL.txt'));
   });
-  FocusManager.instance.highlightStrategy =
-      FocusHighlightStrategy.alwaysTraditional;
+  FocusManager.instance.highlightStrategy = presentation == Presentation.touch
+      ? FocusHighlightStrategy.automatic
+      : FocusHighlightStrategy.alwaysTraditional;
   if (defaultTargetPlatform == TargetPlatform.android) {
     try {
       await CloudSync.instance.local.recover();
@@ -36,12 +39,17 @@ Future<void> main() async {
   await BrowsingModeSettings.instance.load();
   final appearance = AppAppearance();
   await appearance.restoreStartup();
-  runApp(StreamlaneApp(initial: appearance));
+  runApp(StreamlaneApp(initial: appearance, presentation: presentation));
 }
 
 class StreamlaneApp extends StatefulWidget {
   final AppAppearance? initial;
-  const StreamlaneApp({super.key, this.initial});
+  final Presentation presentation;
+  const StreamlaneApp({
+    super.key,
+    this.initial,
+    this.presentation = Presentation.desktop,
+  });
   @override
   State<StreamlaneApp> createState() => _StreamlaneAppState();
 }
@@ -106,16 +114,20 @@ class _StreamlaneAppState extends State<StreamlaneApp> {
                   ? media.textScaler
                   : AppTextScaler(media.textScaler, prefs.fontScale),
             ),
-            child: FocusTooltips(child: child ?? const SizedBox.shrink()),
+            child: widget.presentation == Presentation.touch
+                ? TouchScope(child: child ?? const SizedBox.shrink())
+                : FocusTooltips(child: child ?? const SizedBox.shrink()),
           );
         },
-        shortcuts: <ShortcutActivator, Intent>{
-          ...WidgetsApp.defaultShortcuts,
-          const SingleActivator(LogicalKeyboardKey.select):
-              const ActivateIntent(),
-          const SingleActivator(LogicalKeyboardKey.enter):
-              const ActivateIntent(),
-        },
+        shortcuts: widget.presentation == Presentation.touch
+            ? null
+            : <ShortcutActivator, Intent>{
+                ...WidgetsApp.defaultShortcuts,
+                const SingleActivator(LogicalKeyboardKey.select):
+                    const ActivateIntent(),
+                const SingleActivator(LogicalKeyboardKey.enter):
+                    const ActivateIntent(),
+              },
         debugShowCheckedModeBanner: false,
         theme: skin.apply(
           ThemeData(

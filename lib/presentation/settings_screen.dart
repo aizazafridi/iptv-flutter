@@ -20,7 +20,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import '../cloud/google_tv_auth.dart';
+import '../core/device/device_classifier.dart';
 import '../data/artwork_repository.dart';
 import '../data/playback_preferences.dart';
 import '../data/subtitle_preferences.dart';
@@ -29,6 +29,8 @@ import '../playback/subtitle_customization.dart';
 import 'recordings_library_screen.dart';
 import 'settings_controls.dart';
 import 'settings_navigation.dart';
+
+part 'mobile/mobile_settings.dart';
 
 class SettingsScreen extends StatefulWidget {
   final Session session;
@@ -89,7 +91,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> detectTV() async {
     try {
-      final value = await GoogleTvAuth.channel.invokeMethod<bool>('isTV');
+      final value = await DeviceClassifier.tvCapability();
       if (mounted && value == true) setState(() => tv = true);
     } on PlatformException {
       /* Use viewport size if the platform cannot identify itself. */
@@ -1030,6 +1032,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             if (mounted) menuNodes[selected]!.requestFocus();
           });
         }
+        if (TouchScope.of(context)) return touchSettings(available);
         final scale = settingsScale(context);
         return PopScope(
           canPop: !inContent,

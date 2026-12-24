@@ -1,3 +1,4 @@
+import '../core/device/device_classifier.dart';
 import '../data/artwork_repository.dart';
 import '../application/browsing_mode.dart';
 import 'lite_details.dart';
@@ -118,7 +119,8 @@ class _DetailsScreenState extends State<DetailsScreen> {
       future: details,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
-          return widget.item.type == ContentType.series
+          return !TouchScope.of(context) &&
+                  widget.item.type == ContentType.series
               ? const SeriesDetailsSkeleton()
               : const Center(child: CircularProgressIndicator());
         }

@@ -1,3 +1,4 @@
+import '../core/device/device_classifier.dart';
 import 'stremora_theme.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -7,6 +8,8 @@ import '../application/radio_library.dart';
 import '../application/radio_playback_service.dart';
 import '../data/radio_repository.dart';
 import 'shared_artwork_image.dart';
+
+part 'mobile/mobile_radio.dart';
 
 const _categories = [
   'All Radio',
@@ -252,6 +255,7 @@ class RadioScreenState extends State<RadioScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (TouchScope.of(context)) return touchRadio();
     final lite = BrowsingModeSettings.instance.lite;
     return Scaffold(
       backgroundColor: Colors.transparent,

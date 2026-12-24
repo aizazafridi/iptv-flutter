@@ -1,3 +1,5 @@
+import '../core/device/device_classifier.dart';
+import 'mobile/mobile_details.dart';
 import 'stremora_theme.dart';
 import 'artwork_retry.dart';
 import 'details_title.dart';
@@ -403,6 +405,82 @@ class _CinematicSeriesDetailsState extends State<CinematicSeriesDetails> {
       weight: FontWeight.w600,
     );
     final activeEpisodes = visible;
+    if (TouchScope.of(context)) {
+      return MobileDetails(
+        info: info,
+        provider: widget.provider,
+        logo: logo,
+        people: people,
+        ratings: ratings,
+        related: related,
+        resume: resume,
+        play: target == null || widget.resolving
+            ? null
+            : () => playEpisode(target, completed(saved)),
+        restart: target == null ? null : () => playEpisode(target, true),
+        trailer: info.trailer == null ? null : trailer,
+        seasonSelector: seasons.isEmpty
+            ? null
+            : DropdownButton<int>(
+                isExpanded: true,
+                value: season,
+                items: [
+                  for (final s in seasons)
+                    DropdownMenuItem(value: s, child: Text('Season $s')),
+                ],
+                onChanged: (s) => setState(() => season = s),
+              ),
+        episodes: SliverList.builder(
+          itemCount: activeEpisodes.length,
+          itemBuilder: (_, i) {
+            final ep = activeEpisodes[i];
+            final entry = progress[ep.id];
+            return ListTile(
+              contentPadding: EdgeInsets.zero,
+              onTap: () => playEpisode(ep, completed(entry)),
+              leading: SizedBox(
+                width: 84,
+                height: 48,
+                child: EpisodeArtwork(info: info, episode: ep, backdrop: image),
+              ),
+              title: Text(
+                '${ep.number}. ${ep.title}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    [
+                      if (completed(entry)) 'Watched',
+                      if (resumable(entry)) entry!.remainingLabel,
+                      ep.duration,
+                      ep.synopsis,
+                    ].where((x) => x.isNotEmpty).join(' - '),
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  if (entry != null && entry.duration > Duration.zero)
+                    LinearProgressIndicator(
+                      value:
+                          (entry.position.inSeconds / entry.duration.inSeconds)
+                              .clamp(0, 1),
+                    ),
+                ],
+              ),
+              trailing: resumable(entry)
+                  ? IconButton(
+                      tooltip: 'Start over',
+                      icon: const Icon(Icons.replay),
+                      onPressed: () => playEpisode(ep, true),
+                    )
+                  : null,
+            );
+          },
+        ),
+      );
+    }
     final cardWidth = (290 * scale).clamp(220.0, 334.0);
     return ColoredBox(
       color: context.skin.canvas(0xff080d15),

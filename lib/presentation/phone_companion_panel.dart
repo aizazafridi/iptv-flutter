@@ -1,3 +1,4 @@
+import '../core/device/device_classifier.dart';
 import 'stremora_theme.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -66,7 +67,13 @@ class _PhoneCompanionPanelState extends State<PhoneCompanionPanel> {
               ),
               if (s.running) ...[
                 const SizedBox(height: 14),
-                Row(
+                Flex(
+                  direction: TouchScope.of(context)
+                      ? Axis.vertical
+                      : Axis.horizontal,
+                  mainAxisSize: TouchScope.of(context)
+                      ? MainAxisSize.min
+                      : MainAxisSize.max,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (s.urls.isNotEmpty)
@@ -76,7 +83,10 @@ class _PhoneCompanionPanelState extends State<PhoneCompanionPanel> {
                         child: QrImageView(data: s.urls.first, size: 154),
                       ),
                     const SizedBox(width: 18),
-                    Expanded(
+                    Flexible(
+                      fit: TouchScope.of(context)
+                          ? FlexFit.loose
+                          : FlexFit.tight,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [

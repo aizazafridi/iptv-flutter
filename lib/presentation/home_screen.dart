@@ -1,3 +1,4 @@
+import '../core/device/device_classifier.dart';
 import 'cloud_sync_settings.dart';
 import 'dart:async';
 import '../application/category_locks.dart';
@@ -395,7 +396,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ? ''
                       : 'STREAMORA',
                 ),
-                actions: accountActions(),
+                actions: TouchScope.of(context) ? null : accountActions(),
               ),
         body: SizedBox.expand(key: bodyKey, child: homeBody(session)),
       );
@@ -605,11 +606,11 @@ class _HomeScreenState extends State<HomeScreen> {
       controller: fieldControllers[index],
       focusNode: accountFields[index],
       autofocus: index == 0,
-      readOnly: true,
-      showCursor: false,
-      enableInteractiveSelection: false,
+      readOnly: !TouchScope.of(context),
+      showCursor: TouchScope.of(context) ? null : false,
+      enableInteractiveSelection: TouchScope.of(context),
       obscureText: index >= 3,
-      onTap: () => editField(index),
+      onTap: TouchScope.of(context) ? null : () => editField(index),
       decoration: InputDecoration(
         labelText: fieldLabels[index],
         isDense: true,
@@ -786,7 +787,9 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Widget login() => Theme(
+  Widget login() =>
+      TouchScope.of(context) ? SafeArea(child: accountForm()) : standardLogin();
+  Widget standardLogin() => Theme(
     data: Theme.of(context).copyWith(
       textTheme: Theme.of(context).textTheme.apply(fontSizeFactor: .82),
       visualDensity: VisualDensity.compact,
@@ -913,23 +916,38 @@ class _HomeScreenState extends State<HomeScreen> {
     },
   );
 
-  Widget dashboard({required bool preparing}) => StreamoraDashboard(
-    key: ObjectKey(widget.session.provider),
-    preparing: preparing,
-    startup: dashboardStartup,
-    session: widget.session,
-    appearance: widget.appearance,
-    headerActions: accountActions(),
-    onSettings: () => Navigator.of(context).push(
-      SmoothPageRoute<void>(
-        builder: (_) => SettingsScreen(
-          session: widget.session,
-          appearance: widget.appearance,
-          switchUser: switchUser,
-          addAccount: addAccount,
-          editAccount: editAccount,
-          editProfile: editSavedProfile,
-        ),
+  Widget dashboard({required bool preparing}) {
+    if (TouchScope.of(context)) {
+      return MobileShell(
+        key: ObjectKey(widget.session.provider),
+        startup: dashboardStartup,
+        session: widget.session,
+        appearance: widget.appearance,
+        preparing: preparing,
+        onProfiles: switchUser,
+        onSettings: openSettings,
+      );
+    }
+    return StreamoraDashboard(
+      key: ObjectKey(widget.session.provider),
+      preparing: preparing,
+      startup: dashboardStartup,
+      session: widget.session,
+      appearance: widget.appearance,
+      headerActions: accountActions(),
+      onSettings: openSettings,
+    );
+  }
+
+  void openSettings() => Navigator.of(context).push(
+    SmoothPageRoute<void>(
+      builder: (_) => SettingsScreen(
+        session: widget.session,
+        appearance: widget.appearance,
+        switchUser: switchUser,
+        addAccount: addAccount,
+        editAccount: editAccount,
+        editProfile: editSavedProfile,
       ),
     ),
   );

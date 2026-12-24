@@ -67,7 +67,6 @@ void main() {
           'Closed captions',
           'Catch-up',
           'Add to My list',
-          'Diagnostics',
         ];
         final buttons = find.descendant(
           of: find.byType(LiveTvControls),

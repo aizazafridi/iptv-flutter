@@ -1,0 +1,301 @@
+part of '../dashboard.dart';
+
+class MobileShell extends StreamoraDashboard {
+  final VoidCallback onProfiles;
+  const MobileShell({
+    super.key,
+    required super.session,
+    required super.appearance,
+    required super.onSettings,
+    required this.onProfiles,
+    super.preparing,
+    super.startup,
+  });
+  @override
+  State<StreamoraDashboard> createState() => _MobileShellState();
+}
+
+class _MobileShellState extends State<StreamoraDashboard>
+    with _DashboardActions {
+  static const labels = ['Home', 'Live TV', 'Movies', 'Series', 'More'];
+  static const icons = [
+    Icons.home_rounded,
+    Icons.live_tv,
+    Icons.movie_outlined,
+    Icons.video_library_outlined,
+    Icons.more_horiz,
+  ];
+  int tab = 0;
+  final loaded = {0};
+  late final list = MyList.forProvider(provider);
+  DashboardStartup? get startup => widget.startup;
+  @override
+  void initState() {
+    super.initState();
+    parental.addListener(policyChanged);
+    widget.session.addListener(companionSessionChanged);
+    unawaited(
+      parental.load().then((_) {
+        if (mounted) setState(() {});
+      }),
+    );
+  }
+
+  void policyChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    parental.removeListener(policyChanged);
+    widget.session.removeListener(companionSessionChanged);
+    unawaited(companion?.stop());
+    unawaited(RadioPlaybackService.stopIfActive());
+    super.dispose();
+  }
+
+  @override
+  Future<void> push(Widget screen, {VoidCallback? onPresented}) async {
+    if (!mounted) return;
+    final closing = Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => screen));
+    onPresented?.call();
+    await closing;
+    if (screen is RadioScreen && mounted) setState(() {});
+  }
+
+  void select(int i) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      tab = i;
+      loaded.add(i);
+    });
+  }
+
+  void closePage() => Navigator.of(context).maybePop();
+  void tool(String title, Widget child) => push(
+    Scaffold(
+      appBar: AppBar(title: Text(title)),
+      body: SafeArea(top: false, child: child),
+    ),
+  );
+  Widget more() {
+    Widget tile(String name, IconData icon, VoidCallback action) => ListTile(
+      leading: Icon(icon, color: context.skin.accent),
+      title: Text(name),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: action,
+    );
+    final live = provider.supportedTypes.contains(ContentType.live);
+    return ListView(
+      key: const PageStorageKey('more'),
+      children: [
+        if (live)
+          tile(
+            'TV Guide',
+            Icons.event_note,
+            () => tool(
+              'TV Guide',
+              MobileLive(provider: provider, tune: openItem, guide: true),
+            ),
+          ),
+        if (!parental.kidsProfile) ...[
+          tile(
+            'Trailers',
+            Icons.local_movies_outlined,
+            () => push(
+              TrailersScreen(
+                provider: provider,
+                onNavigation: closePage,
+                onBack: closePage,
+              ),
+            ),
+          ),
+          tile(
+            'Music Videos',
+            Icons.music_video,
+            () => push(
+              MusicVideosScreen(
+                scope: history.scope,
+                onNavigation: closePage,
+                onBack: closePage,
+              ),
+            ),
+          ),
+          tile(
+            'Radio',
+            Icons.radio,
+            () => push(
+              RadioScreen(
+                scope: history.scope,
+                onNavigation: closePage,
+                onBack: closePage,
+              ),
+            ),
+          ),
+        ],
+        if (!parental.hidden(
+          CategoryLocks.recordingsCategory(ContentType.live),
+        ))
+          tile('Recordings', Icons.fiber_manual_record_outlined, recordings),
+        if (live)
+          tile(
+            'Multiview',
+            Icons.grid_view,
+            () => tool(
+              'Multiview',
+              MobileLive(
+                provider: provider,
+                tune: (c) => openItem(c, multiview: true),
+              ),
+            ),
+          ),
+        const Divider(),
+        tile('Phone Companion', Icons.phonelink, phoneCompanion),
+        tile('Settings', Icons.settings_outlined, widget.onSettings),
+        tile(
+          'Profiles',
+          Icons.manage_accounts_outlined,
+          (widget as MobileShell).onProfiles,
+        ),
+      ],
+    );
+  }
+
+  Widget page(int index) {
+    if (index == 4) return more();
+    if (index == 1) {
+      return provider.supportedTypes.contains(ContentType.live)
+          ? MobileLive(provider: provider, tune: openItem, active: tab == 1)
+          : const Center(child: Text('Live TV unavailable'));
+    }
+    return _Feed(
+      host: this,
+      type: switch (index) {
+        2 => ContentType.movies,
+        3 => ContentType.series,
+        _ => null,
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final profile = widget.session.activeProfile;
+    final radio = RadioPlaybackService.existing;
+    final skin = context.skin;
+    return PopScope(
+      canPop: tab == 0,
+      onPopInvokedWithResult: (pop, _) {
+        if (!pop && tab != 0) select(0);
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(
+            tab == 0 ? 'Stremora' : labels[tab],
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 21),
+          ),
+          actions: [
+            IconButton(
+              tooltip: 'Search',
+              onPressed: search,
+              icon: const Icon(Icons.search),
+            ),
+            if (tab == 0 && !parental.kidsProfile)
+              TrailerNotifications(provider: provider),
+            IconButton(
+              tooltip: 'Profiles',
+              onPressed: (widget as MobileShell).onProfiles,
+              icon: profile == null
+                  ? const Icon(Icons.account_circle_outlined)
+                  : ProfileAvatar(profile.avatar, size: 32),
+            ),
+          ],
+        ),
+        body: SafeArea(
+          top: false,
+          bottom: false,
+          child: Column(
+            children: [
+              Expanded(
+                child: IndexedStack(
+                  index: tab,
+                  children: [
+                    for (int i = 0; i < labels.length; i++)
+                      TickerMode(
+                        enabled: i == tab,
+                        child: loaded.contains(i)
+                            ? page(i)
+                            : const SizedBox.shrink(),
+                      ),
+                  ],
+                ),
+              ),
+              if (radio != null && !parental.kidsProfile)
+                ListenableBuilder(
+                  listenable: radio,
+                  builder: (_, _) {
+                    final station = radio.station;
+                    if (!radio.active || station == null) {
+                      return const SizedBox.shrink();
+                    }
+                    return ListTile(
+                      title: Text(
+                        station.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      onTap: () => push(
+                        RadioScreen(
+                          scope: history.scope,
+                          onNavigation: closePage,
+                          onBack: closePage,
+                        ),
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: radio.playing ? 'Pause' : 'Play',
+                            onPressed: radio.toggle,
+                            icon: Icon(
+                              radio.playing ? Icons.pause : Icons.play_arrow,
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Stop radio',
+                            onPressed: radio.stop,
+                            icon: const Icon(Icons.stop),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+            ],
+          ),
+        ),
+        bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
+            ? null
+            : NavigationBar(
+                height: 66,
+                selectedIndex: tab,
+                onDestinationSelected: select,
+                backgroundColor: skin.sidebar,
+                indicatorColor: skin.accent.withValues(alpha: .18),
+                destinations: [
+                  for (int i = 0; i < labels.length; i++)
+                    NavigationDestination(
+                      icon: Icon(icons[i]),
+                      selectedIcon: Icon(icons[i], color: skin.accent),
+                      label: labels[i],
+                    ),
+                ],
+              ),
+      ),
+    );
+  }
+}

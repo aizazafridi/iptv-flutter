@@ -1,3 +1,4 @@
+import '../core/device/device_classifier.dart';
 import 'dart:async';
 import 'package:flutter/services.dart';
 import 'dart:convert';
@@ -281,8 +282,7 @@ class GoogleTvAuth {
 
   static const channel = MethodChannel('streamora/drive');
   String? get account => _tokens?['email'] ?? _tokens?['account'];
-  Future<bool> isTV() async =>
-      await channel.invokeMethod<bool>('isTV') ?? false;
+  Future<bool> isTV() async => await DeviceClassifier.tvCapability() ?? false;
 
   Future<Map<String, dynamic>> _identity(String token) async {
     try {

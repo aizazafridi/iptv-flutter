@@ -143,6 +143,31 @@ void main() {
       provider.dispose();
     },
   );
+  testWidgets('on-demand playback keeps its diagnostics', (tester) async {
+    final engine = DiagnosticEngine();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PlayerScreen(
+          source: PlaybackSource(
+            uri: Uri.parse('https://example.com/movie'),
+            title: 'Movie',
+            isLive: false,
+          ),
+          engineFactory: () => engine,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    engine.failures.add('HTTP 403 denied');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Diagnostics'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('h264'), findsOneWidget);
+    expect(find.textContaining('1920 x 1080'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox());
+  });
   for (final supplied in [false, true]) {
     testWidgets(
       'recovery choices use only supplied alternatives and quality tracks: $supplied',
@@ -184,12 +209,8 @@ void main() {
           find.text('Try alternate stream / quality'),
           supplied ? findsOneWidget : findsNothing,
         );
-        await tester.tap(find.text('Diagnostics'));
-        await tester.pumpAndSettle();
-        expect(find.textContaining('h264'), findsOneWidget);
-        expect(find.textContaining('1920 x 1080'), findsOneWidget);
-        await tester.tap(find.text('Close'));
-        await tester.pumpAndSettle();
+        expect(find.text('Diagnostics'), findsNothing);
+        expect(find.byTooltip('Diagnostics'), findsNothing);
         if (supplied) {
           await tester.tap(find.text('Try alternate stream / quality'));
           await tester.pumpAndSettle();

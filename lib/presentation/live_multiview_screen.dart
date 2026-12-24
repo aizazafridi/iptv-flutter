@@ -1,3 +1,4 @@
+import '../core/device/device_classifier.dart';
 import 'stremora_theme.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -16,6 +17,8 @@ import '../playback/media_kit_engine.dart';
 import '../playback/multiview_platform.dart';
 import 'live_channel_browser.dart';
 import 'title_access.dart';
+
+part 'mobile/mobile_multiview.dart';
 
 class MultiViewResult {
   final ContentItem? channel;
@@ -967,7 +970,13 @@ class _LiveMultiviewScreenState extends State<LiveMultiviewScreen>
     onPopInvokedWithResult: (didPop, _) {
       if (!didPop && !overlay) unawaited(back());
     },
-    child: CallbackShortcuts(
+    child: TouchScope.of(context)
+        ? touchMultiview()
+        : standardMultiview(context),
+  );
+
+  Widget standardMultiview(BuildContext context) {
+    return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.escape): () {
           if (!overlay) unawaited(back());
@@ -1166,8 +1175,8 @@ class _LiveMultiviewScreenState extends State<LiveMultiviewScreen>
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Logos are optional and disk-only: Multi View never competes with video traffic.

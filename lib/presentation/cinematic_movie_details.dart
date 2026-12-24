@@ -1,3 +1,5 @@
+import '../core/device/device_classifier.dart';
+import 'mobile/mobile_details.dart';
 import 'stremora_theme.dart';
 import 'cast_wikipedia_dialog.dart';
 import 'artwork_retry.dart';
@@ -422,6 +424,23 @@ class _CinematicMovieDetailsState extends State<CinematicMovieDetails> {
             if (info.director.trim().isNotEmpty)
               MovieCredit(info.director, 'Director'),
           ];
+    if (TouchScope.of(context)) {
+      return FutureBuilder(
+        future: related,
+        builder: (_, snapshot) => MobileDetails(
+          info: info,
+          provider: widget.provider,
+          logo: titleLogo,
+          people: people,
+          ratings: loadedRatings,
+          related: snapshot.data ?? const [],
+          resume: resume,
+          play: widget.resolving ? null : () => widget.onPlay(false),
+          restart: widget.resolving ? null : () => widget.onPlay(true),
+          trailer: info.trailer == null ? null : trailer,
+        ),
+      );
+    }
     return Theme(
       data: Theme.of(context).copyWith(
         textButtonTheme: TextButtonThemeData(

@@ -90,22 +90,19 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
       await tester.pumpAndSettle();
       expect(find.byType(LiveTvControls), findsOneWidget);
-      // Only enabled controls participate in remote traversal.
-      final diagnostics = find.text('Diagnostics');
+      expect(find.text('Diagnostics'), findsNothing);
+      expect(find.byTooltip('Diagnostics'), findsNothing);
+      // The disabled Catch-up and My List actions are skipped.
+      final captions = find.text('CC');
       for (
         var i = 0;
-        i < 11 && !Focus.of(tester.element(diagnostics)).hasFocus;
+        i < 10 && !Focus.of(tester.element(captions)).hasFocus;
         i++
       ) {
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
         await tester.pump();
       }
-      expect(Focus.of(tester.element(diagnostics)).hasFocus, isTrue);
-      await tester.sendKeyEvent(LogicalKeyboardKey.select);
-      await tester.pumpAndSettle();
-      expect(find.text('Playback diagnostics'), findsOneWidget);
-      await tester.tap(find.text('Close'));
-      await tester.pumpAndSettle();
+      expect(Focus.of(tester.element(captions)).hasFocus, isTrue);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.byType(LiveTvControls), findsNothing);

@@ -67,8 +67,47 @@ class OldestFirstMovies extends MovieProvider with OldestFirst {}
 
 class OldestFirstSeries extends CatalogProvider with OldestFirst {}
 
+class ShortCategories extends MovieProvider {
+  @override
+  List<ContentItem> titles(String category) =>
+      super.titles(category).take(category == '0' ? 18 : 17).toList();
+}
+
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  testWidgets('categories with 18 or fewer titles end at their last poster', (
+    tester,
+  ) async {
+    final provider = ShortCategories();
+    final key = GlobalKey<SeriesCatalogScreenState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SeriesCatalogScreen(
+            key: key,
+            provider: provider,
+            type: ContentType.movies,
+            onNavigation: () {},
+            onSettings: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final (row, last, id) in [(2, 17, '0-17'), (3, 16, '1-16')]) {
+      unawaited(key.currentState!.focusRow(row, last));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(find.text('View All'), findsNothing);
+      final focused = tester
+          .widgetList<SeriesPosterCard>(find.byType(SeriesPosterCard))
+          .singleWhere((card) => card.focusNode?.hasFocus == true);
+      expect(focused.item.id, id);
+    }
+    await tester.pumpWidget(const SizedBox());
+    provider.dispose();
+  });
   for (final type in [ContentType.movies, ContentType.series]) {
     for (final size in [const Size(960, 540), const Size(1920, 1080)]) {
       testWidgets(
@@ -138,6 +177,67 @@ void main() {
         },
       );
     }
+    testWidgets(
+      '$type View All follows 18 titles and returns to its category',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 720);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final key = GlobalKey<SeriesCatalogScreenState>();
+        final provider = type == ContentType.movies
+            ? OldestFirstMovies()
+            : OldestFirstSeries();
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SeriesCatalogScreen(
+                key: key,
+                provider: provider,
+                type: type,
+                onNavigation: () {},
+                onSettings: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final state = key.currentState!;
+        unawaited(state.focusRow(3, 17));
+        await tester.pumpAndSettle();
+        SeriesPosterCard focused() => tester
+            .widgetList<SeriesPosterCard>(find.byType(SeriesPosterCard))
+            .singleWhere((card) => card.focusNode?.hasFocus == true);
+        expect(focused().item.id, '1-17');
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pumpAndSettle();
+        final button = find.widgetWithText(TextButton, 'View All');
+        expect(tester.widget<TextButton>(button).focusNode!.hasFocus, isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await tester.pumpAndSettle();
+        expect(state.filter, '1');
+        expect(state.selectedCategoryName, 'Crime');
+        expect(
+          tester
+              .widget<GridView>(find.byType(GridView))
+              .childrenDelegate
+              .estimatedChildCount,
+          20,
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        expect(focused().item.id, '1-0');
+        expect(provider.requested.where((id) => id == '1'), hasLength(1));
+        expect(state.handleBack(), isTrue);
+        await tester.pumpAndSettle();
+        expect(tester.widget<TextButton>(button).focusNode!.hasFocus, isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+        await tester.pumpAndSettle();
+        expect(focused().item.id, '1-17');
+        await tester.pumpWidget(const SizedBox());
+        provider.dispose();
+      },
+    );
     testWidgets('$type focused category heading stays visible', (tester) async {
       tester.view.physicalSize = const Size(960, 540);
       tester.view.devicePixelRatio = 1;

@@ -1,4 +1,4 @@
-import '../cloud/google_tv_auth.dart';
+import '../core/device/device_classifier.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'catalog_background.dart';
 import 'hero_backdrop.dart';
@@ -173,6 +173,7 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
 
   bool loading = true, failed = false, grid = false;
   String? filter;
+  String? viewAllOrigin;
   String liteSection = 'all';
   String? selectedTitle;
   Timer? liteSearchDelay;
@@ -184,7 +185,7 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
   bool? television;
   Future<void> detectTelevision() async {
     try {
-      final tv = await GoogleTvAuth.channel.invokeMethod<bool>('isTV');
+      final tv = await DeviceClassifier.tvCapability();
       if (mounted && tv != null) setState(() => television = tv);
     } on PlatformException {
       // Keep the viewport fallback if device identification is unavailable.
@@ -524,6 +525,8 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
       posterPreview.close();
       return false;
     }
+    final origin = viewAllOrigin;
+    viewAllOrigin = null;
     setState(() {
       leaveCategory();
       grid = false;
@@ -531,7 +534,15 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
       query = '';
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) focusEntry();
+      if (!mounted || grid || !widget.active) return;
+      final index = origin == null
+          ? -1
+          : _sections.indexWhere((s) => s.id == origin);
+      if (index >= 0) {
+        unawaited(focusRow(index, _Section.previewLimit));
+      } else {
+        focusEntry();
+      }
     });
     return true;
   }
@@ -632,20 +643,8 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
       } else {
         final category = categories.where((c) => c.id == id).firstOrNull;
         if (category == null) return;
-        final close = await requestCategoryAccess(
-          context,
-          widget.provider,
-          category,
-        );
-        if (!mounted) {
-          close?.call();
-          return;
-        }
-        if (close != null) {
-          leaveCategory();
-          endCategoryVisit = close;
-          showGrid(id, preserveQuery: true);
-        }
+        await openCategory(category);
+        if (!mounted) return;
       }
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -653,7 +652,28 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
     });
   }
 
+  Future<void> openCategory(Category category, {bool fromRow = false}) async {
+    final close = await requestCategoryAccess(
+      context,
+      widget.provider,
+      category,
+    );
+    if (close == null) return;
+    if (!mounted ||
+        !widget.active ||
+        !categories.any((c) => c.id == category.id)) {
+      close();
+      return;
+    }
+    leaveCategory();
+    endCategoryVisit = close;
+    if (fromRow) sort = 'date';
+    showGrid(category.id, preserveQuery: !fromRow);
+    if (fromRow) viewAllOrigin = 'category:${category.id}';
+  }
+
   void showGrid(String? categoryId, {bool preserveQuery = false}) {
+    viewAllOrigin = null;
     if (categoryId == null) leaveCategory();
     if (!preserveQuery) gridQueryController.clear();
     setState(() {
@@ -701,6 +721,7 @@ class SeriesCatalogScreenState extends State<SeriesCatalogScreen> {
           'category:${category.id}',
           category.name,
           () => loadCategory(category).then(categoryOrder.newestFirst),
+          onViewAll: () => openCategory(category, fromRow: true),
         ),
       );
     }
@@ -1444,7 +1465,15 @@ class _Section {
   final String id, title;
   final Future<List<ContentItem>> Function() load;
   final bool landscape;
-  const _Section(this.id, this.title, this.load, {this.landscape = false});
+  static const previewLimit = 18;
+  final VoidCallback? onViewAll;
+  const _Section(
+    this.id,
+    this.title,
+    this.load, {
+    this.landscape = false,
+    this.onViewAll,
+  });
 }
 
 class _CatalogSection extends StatefulWidget {
@@ -1636,10 +1665,16 @@ class _CatalogSectionState extends State<_CatalogSection>
                   }
                 });
               }
+              final viewAll = rows.length > _Section.previewLimit
+                  ? widget.section.onViewAll
+                  : null;
+              final count = viewAll == null
+                  ? rows.length
+                  : _Section.previewLimit;
               return MediaHorizontalRail(
                 key: rail,
                 verticalRevealKey: sectionRevealKey,
-                count: rows.length,
+                count: count + (viewAll == null ? 0 : 1),
                 fitFocusedRow: true,
                 width: widget.section.landscape
                     ? widget.layout.landscape + widget.layout.gap
@@ -1651,6 +1686,13 @@ class _CatalogSectionState extends State<_CatalogSection>
                 down: () => widget.onMove(1, rail.currentState?.current ?? 0),
                 onLeftBoundary: widget.onNavigation,
                 itemBuilder: (index, node) {
+                  if (index == count && viewAll != null) {
+                    return _ViewAllCard(
+                      layout: widget.layout,
+                      node: node,
+                      onPressed: viewAll,
+                    );
+                  }
                   final item = rows[index];
                   final entry = widget.watching
                       .where((e) => e.item.id == item.id)
@@ -1663,7 +1705,7 @@ class _CatalogSectionState extends State<_CatalogSection>
                     inlineExpansion: false,
                     onFocus: () => widget.onFocus?.call(
                       item,
-                      index + 1 < rows.length ? rows[index + 1] : null,
+                      index + 1 < count ? rows[index + 1] : null,
                     ),
                     progress: widget.section.landscape ? entry : null,
                     onOpen: () => widget.section.landscape && entry != null
@@ -1686,6 +1728,67 @@ class _CatalogSectionState extends State<_CatalogSection>
       ],
     );
   }
+}
+
+class _ViewAllCard extends StatelessWidget {
+  final CatalogLayout layout;
+  final FocusNode node;
+  final VoidCallback onPressed;
+  const _ViewAllCard({
+    required this.layout,
+    required this.node,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(bottom: layout.titleHeight + 7 * layout.scale),
+    child: Center(
+      child: SizedBox(
+        width: layout.poster,
+        height: layout.poster / layout.posterRatio,
+        child: TextButton(
+          focusNode: node,
+          onPressed: onPressed,
+          style:
+              TextButton.styleFrom(
+                padding: EdgeInsets.all(layout.inset),
+                backgroundColor: context.skin.panel(0xff171f2b),
+                foregroundColor: context.skin.text,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(context.skin.radius(7)),
+                ),
+              ).copyWith(
+                side: WidgetStateProperty.resolveWith(
+                  (states) => BorderSide(
+                    color: states.contains(WidgetState.focused)
+                        ? context.skin.accent
+                        : context.skin.subtleBorder,
+                    width: context.skin.borderWidth,
+                  ),
+                ),
+              ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.arrow_forward_rounded, size: layout.titleFont * 1.6),
+                SizedBox(height: 8 * layout.scale),
+                Text(
+                  'View All',
+                  style: TextStyle(
+                    fontSize: layout.titleFont,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// Shared poster treatment for catalog rows and the All Series grid.

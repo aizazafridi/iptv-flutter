@@ -41,6 +41,250 @@ import 'title_access.dart';
 import 'universal_search_screen.dart';
 import 'smooth_page_route.dart';
 
+import 'mobile/mobile_layout.dart';
+import 'profile_avatar.dart';
+import '../application/recent_catalog_cache.dart';
+import '../application/recent_items.dart';
+import 'mobile/mobile_art.dart';
+import 'mobile/mobile_live.dart';
+part 'mobile/mobile_shell.dart';
+part 'mobile/mobile_feed.dart';
+
+mixin _DashboardActions on State<StreamoraDashboard> {
+  Future<void> push(Widget screen, {VoidCallback? onPresented});
+  IptvProvider get provider => widget.session.provider!;
+  late final history = WatchHistory.forProvider(provider);
+  late final parental = CategoryLocks.forProvider(provider);
+  PhoneCompanionServer? companion;
+  IptvProvider? companionProvider;
+  void companionSessionChanged() {
+    if (companion != null &&
+        !identical(companionProvider, widget.session.provider)) {
+      unawaited(companion!.stop());
+      companion = null;
+      companionProvider = null;
+    }
+  }
+
+  bool companionDialog = false, companionOpening = false;
+  int companionLaunchVersion = 0;
+  Future<void> phoneCompanion() async {
+    if (companionDialog) return;
+    companionDialog = true;
+    try {
+      final boundProvider = provider;
+      final boundProfile = widget.session.activeProfile;
+      if (companion == null) {
+        final page = await rootBundle.loadString('assets/companion/index.html');
+        if (!mounted) return;
+        bool active() =>
+            mounted &&
+            identical(widget.session.provider, boundProvider) &&
+            identical(widget.session.activeProfile, boundProfile);
+        final catalog = PhoneCompanionCatalog(
+          boundProvider,
+          isActive: active,
+          onOpen: (item, play) async {
+            if (!active()) throw const CompanionError(401, 'Profile changed.');
+            if (companionOpening) {
+              throw const CompanionError(
+                409,
+                'The TV is switching titles. Try again shortly.',
+              );
+            }
+            final anchor = ModalRoute.of(context);
+            final routes = CompanionRouteObserver.of(Navigator.of(context));
+            if (anchor == null ||
+                (!anchor.isCurrent && routes == null && !companionDialog)) {
+              throw const CompanionError(
+                409,
+                'Return to the TV dashboard before sending another title.',
+              );
+            }
+            companionOpening = true;
+            final ticket = ++companionLaunchVersion;
+            void release() {
+              if (ticket == companionLaunchVersion) companionOpening = false;
+            }
+
+            try {
+              if (routes != null) {
+                await routes.returnTo(anchor);
+              } else if (companionDialog) {
+                Navigator.of(context).pop();
+                await WidgetsBinding.instance.endOfFrame;
+              }
+              if (!active()) {
+                throw const CompanionError(401, 'Profile changed.');
+              }
+              unawaited(() async {
+                try {
+                  await openItem(item, autoPlay: play, onPresented: release);
+                } catch (_) {
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Could not open the title sent from your phone.',
+                        ),
+                      ),
+                    );
+                  }
+                } finally {
+                  release();
+                }
+              }());
+            } catch (_) {
+              release();
+              rethrow;
+            }
+          },
+        );
+        companionProvider = boundProvider;
+        companion = PhoneCompanionServer(
+          page: page,
+          dispatch: catalog.dispatch,
+          isCurrentProfile: active,
+        );
+      }
+      if (mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (_) => PhoneCompanionPanel(server: companion!),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Phone companion could not be opened.')),
+        );
+      }
+    } finally {
+      companionDialog = false;
+    }
+  }
+
+  Future<List<ContentItem>> visible(List<ContentItem> rows) async {
+    final locks = CategoryLocks.forProvider(provider);
+    await locks.load();
+    if (provider is LockedProvider) {
+      return (provider as LockedProvider).visibleSavedItems(rows);
+    }
+    return locks.visibleItems(rows);
+  }
+
+  Future<List<WatchEntry>> loadHistory() async {
+    final entries = (await history.entries()).toList()
+      ..sort((a, b) => b.updated.compareTo(a.updated));
+    final allowed = await visible(entries.map((e) => e.item).toList());
+    await parental.load();
+    allowed.removeWhere(
+      (item) =>
+          parental.titleConfigured(item) ||
+          parental.titleHidden(item) ||
+          (item.categoryId != null &&
+              (parental.configured(Category(item.categoryId!, '', item.type)) ||
+                  parental.hidden(Category(item.categoryId!, '', item.type)))),
+    );
+    final allowedKeys = {for (final item in allowed) (item.type, item.id)};
+    final seenSeries = <String>{};
+    return entries
+        .where(
+          (entry) =>
+              entry.item.type != ContentType.series ||
+              seenSeries.add(entry.item.id),
+        )
+        .where((e) => allowedKeys.contains((e.item.type, e.item.id)))
+        .toList();
+  }
+
+  Future<void> openItem(
+    ContentItem item, {
+    bool autoPlay = false,
+    bool multiview = false,
+    VoidCallback? onPresented,
+  }) async {
+    await withTitleAccess(
+      context,
+      provider,
+      item,
+      () => openAuthorized(item, autoPlay, multiview, onPresented),
+    );
+  }
+
+  Future<void> openAuthorized(
+    ContentItem item,
+    bool autoPlay,
+    bool multiview,
+    VoidCallback? onPresented,
+  ) async {
+    if (item.type != ContentType.live) {
+      await push(
+        DetailsScreen(provider: provider, item: item, autoPlay: autoPlay),
+        onPresented: onPresented,
+      );
+      return;
+    }
+    try {
+      final source = await provider.resolvePlayback(item);
+      if (!mounted) return;
+      if (multiview) {
+        await push(
+          LiveMultiviewScreen(
+            initialSource: source,
+            initialChannel: item,
+            provider: provider,
+            loadChannels: () => provider.getAllItems(ContentType.live),
+            resolveChannel: provider.resolvePlayback,
+          ),
+        );
+        return;
+      }
+      final p = provider;
+      await push(
+        PlayerScreen(
+          source: source,
+          liveTvMode: true,
+          item: item,
+          provider: provider,
+          loadChannels: () => provider.getAllItems(ContentType.live),
+          resolveChannel: provider.resolvePlayback,
+          channelEpg: p is EpgProvider ? (p as EpgProvider).getEpg : null,
+        ),
+        onPresented: onPresented,
+      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not open this channel. Please retry.'),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> recordings() =>
+      RecordingsLibraryScreen.open(context, provider, push);
+
+  bool searchOpen = false;
+  Future<void> search() async {
+    if (searchOpen) return;
+    searchOpen = true;
+    try {
+      await push(
+        UniversalSearchScreen(
+          provider: provider,
+          session: widget.session,
+          onOpen: openItem,
+        ),
+      );
+    } finally {
+      searchOpen = false;
+    }
+  }
+}
+
 /// Track the work requested by the mounted dashboard, including cards and
 /// guides built only after their parent rows arrive. Never retry a request
 /// here or hold the profile screen indefinitely for an unavailable service.
@@ -103,14 +347,11 @@ class StreamoraDashboard extends StatefulWidget {
 }
 
 class _StreamoraDashboardState extends State<StreamoraDashboard>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, _DashboardActions {
   late final seriesFade = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 220),
   );
-  IptvProvider get provider => widget.session.provider!;
-  late final history = WatchHistory.forProvider(provider);
-  late final parental = CategoryLocks.forProvider(provider);
   late Future<List<WatchEntry>> watching = loadHistory();
   late Future<List<ContentItem>> live = loadLive();
   ContentItem? featured;
@@ -219,115 +460,6 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) radioCatalog.currentState?.focusEntry();
     });
-  }
-
-  PhoneCompanionServer? companion;
-  IptvProvider? companionProvider;
-  void companionSessionChanged() {
-    if (companion != null &&
-        !identical(companionProvider, widget.session.provider)) {
-      unawaited(companion!.stop());
-      companion = null;
-      companionProvider = null;
-    }
-  }
-
-  bool companionDialog = false, companionOpening = false;
-  int companionLaunchVersion = 0;
-  Future<void> phoneCompanion() async {
-    if (companionDialog) return;
-    companionDialog = true;
-    try {
-      final boundProvider = provider;
-      final boundProfile = widget.session.activeProfile;
-      if (companion == null) {
-        final page = await rootBundle.loadString('assets/companion/index.html');
-        if (!mounted) return;
-        bool active() =>
-            mounted &&
-            identical(widget.session.provider, boundProvider) &&
-            identical(widget.session.activeProfile, boundProfile);
-        final catalog = PhoneCompanionCatalog(
-          boundProvider,
-          isActive: active,
-          onOpen: (item, play) async {
-            if (!active()) throw const CompanionError(401, 'Profile changed.');
-            if (companionOpening) {
-              throw const CompanionError(
-                409,
-                'The TV is switching titles. Try again shortly.',
-              );
-            }
-            final anchor = ModalRoute.of(context);
-            final routes = CompanionRouteObserver.of(Navigator.of(context));
-            if (anchor == null ||
-                (!anchor.isCurrent && routes == null && !companionDialog)) {
-              throw const CompanionError(
-                409,
-                'Return to the TV dashboard before sending another title.',
-              );
-            }
-            companionOpening = true;
-            final ticket = ++companionLaunchVersion;
-            void release() {
-              if (ticket == companionLaunchVersion) companionOpening = false;
-            }
-
-            try {
-              if (routes != null) {
-                await routes.returnTo(anchor);
-              } else if (companionDialog) {
-                Navigator.of(context).pop();
-                await WidgetsBinding.instance.endOfFrame;
-              }
-              if (!active()) {
-                throw const CompanionError(401, 'Profile changed.');
-              }
-              unawaited(() async {
-                try {
-                  await openItem(item, autoPlay: play, onPresented: release);
-                } catch (_) {
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          'Could not open the title sent from your phone.',
-                        ),
-                      ),
-                    );
-                  }
-                } finally {
-                  release();
-                }
-              }());
-            } catch (_) {
-              release();
-              rethrow;
-            }
-          },
-        );
-        companionProvider = boundProvider;
-        companion = PhoneCompanionServer(
-          page: page,
-          dispatch: catalog.dispatch,
-          isCurrentProfile: active,
-        );
-      }
-      if (mounted) {
-        await showDialog<void>(
-          context: context,
-          builder: (_) => PhoneCompanionPanel(server: companion!),
-        );
-      }
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Phone companion could not be opened.')),
-        );
-      }
-    } finally {
-      companionDialog = false;
-    }
   }
 
   final contentScroll = ScrollController();
@@ -568,40 +700,6 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
     }
   }
 
-  Future<List<ContentItem>> visible(List<ContentItem> rows) async {
-    final locks = CategoryLocks.forProvider(provider);
-    await locks.load();
-    if (provider is LockedProvider) {
-      return (provider as LockedProvider).visibleSavedItems(rows);
-    }
-    return locks.visibleItems(rows);
-  }
-
-  Future<List<WatchEntry>> loadHistory() async {
-    final entries = (await history.entries()).toList()
-      ..sort((a, b) => b.updated.compareTo(a.updated));
-    final allowed = await visible(entries.map((e) => e.item).toList());
-    await parental.load();
-    allowed.removeWhere(
-      (item) =>
-          parental.titleConfigured(item) ||
-          parental.titleHidden(item) ||
-          (item.categoryId != null &&
-              (parental.configured(Category(item.categoryId!, '', item.type)) ||
-                  parental.hidden(Category(item.categoryId!, '', item.type)))),
-    );
-    final allowedKeys = {for (final item in allowed) (item.type, item.id)};
-    final seenSeries = <String>{};
-    return entries
-        .where(
-          (entry) =>
-              entry.item.type != ContentType.series ||
-              seenSeries.add(entry.item.id),
-        )
-        .where((e) => allowedKeys.contains((e.item.type, e.item.id)))
-        .toList();
-  }
-
   Future<List<ContentItem>> loadLive() async {
     if (!provider.supportedTypes.contains(ContentType.live)) return [];
     var rows = await visible(
@@ -637,6 +735,7 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
     }
   }
 
+  @override
   Future<void> push(Widget screen, {VoidCallback? onPresented}) async {
     final closed = Navigator.of(
       context,
@@ -660,72 +759,6 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
             appearance: widget.appearance,
           ),
   );
-  Future<void> openItem(
-    ContentItem item, {
-    bool autoPlay = false,
-    bool multiview = false,
-    VoidCallback? onPresented,
-  }) async {
-    await withTitleAccess(
-      context,
-      provider,
-      item,
-      () => openAuthorized(item, autoPlay, multiview, onPresented),
-    );
-  }
-
-  Future<void> openAuthorized(
-    ContentItem item,
-    bool autoPlay,
-    bool multiview,
-    VoidCallback? onPresented,
-  ) async {
-    if (item.type != ContentType.live) {
-      await push(
-        DetailsScreen(provider: provider, item: item, autoPlay: autoPlay),
-        onPresented: onPresented,
-      );
-      return;
-    }
-    try {
-      final source = await provider.resolvePlayback(item);
-      if (!mounted) return;
-      if (multiview) {
-        await push(
-          LiveMultiviewScreen(
-            initialSource: source,
-            initialChannel: item,
-            provider: provider,
-            loadChannels: () => provider.getAllItems(ContentType.live),
-            resolveChannel: provider.resolvePlayback,
-          ),
-        );
-        return;
-      }
-      final p = provider;
-      await push(
-        PlayerScreen(
-          source: source,
-          liveTvMode: true,
-          item: item,
-          provider: provider,
-          loadChannels: () => provider.getAllItems(ContentType.live),
-          resolveChannel: provider.resolvePlayback,
-          channelEpg: p is EpgProvider ? (p as EpgProvider).getEpg : null,
-        ),
-        onPresented: onPresented,
-      );
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Could not open this channel. Please retry.'),
-          ),
-        );
-      }
-    }
-  }
-
   Future<ContentType?> chooseType(String title) => showDialog<ContentType>(
     context: context,
     builder: (context) => SimpleDialog(
@@ -739,28 +772,8 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
       ],
     ),
   );
-  Future<void> recordings() =>
-      RecordingsLibraryScreen.open(context, provider, push);
-
   Future<void> guide() =>
       push(LiveTvLaunchScreen(provider: provider, openGuide: true));
-  bool searchOpen = false;
-  Future<void> search() async {
-    if (searchOpen) return;
-    searchOpen = true;
-    try {
-      await push(
-        UniversalSearchScreen(
-          provider: provider,
-          session: widget.session,
-          onOpen: openItem,
-        ),
-      );
-    } finally {
-      searchOpen = false;
-    }
-  }
-
   Widget nav(
     String title,
     IconData icon,
