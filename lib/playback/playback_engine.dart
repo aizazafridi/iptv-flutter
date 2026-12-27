@@ -19,6 +19,11 @@ abstract interface class PlaybackEngine {
   Widget surface();
 }
 
+/// Bitmap subtitles need a native video compositor, not a Flutter text surface.
+abstract interface class NativeLiveSubtitles {
+  bool get supportsDvbSubtitles;
+}
+
 /// Optional playback-buffer progress; independent of the complete file size.
 abstract interface class BufferingPlaybackEngine {
   Stream<bool> get buffering;

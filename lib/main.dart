@@ -1,3 +1,5 @@
+import 'cloud/sync_config.dart';
+import 'presentation/mobile/mobile_layout.dart';
 import 'core/device/device_classifier.dart';
 import 'presentation/stremora_theme.dart';
 import 'cloud/cloud_sync.dart';
@@ -13,6 +15,7 @@ import 'application/provider_registry.dart';
 import 'application/session.dart';
 import 'application/appearance.dart';
 import 'data/credential_store.dart';
+import 'data/video_recordings.dart';
 import 'presentation/home_screen.dart';
 import 'presentation/focus_tooltips.dart';
 
@@ -29,7 +32,7 @@ Future<void> main() async {
   FocusManager.instance.highlightStrategy = presentation == Presentation.touch
       ? FocusHighlightStrategy.automatic
       : FocusHighlightStrategy.alwaysTraditional;
-  if (defaultTargetPlatform == TargetPlatform.android) {
+  if (supportsDriveSync(defaultTargetPlatform)) {
     try {
       await CloudSync.instance.local.recover();
     } catch (_) {
@@ -66,10 +69,19 @@ class _StreamlaneAppState extends State<StreamlaneApp> {
   void initState() {
     super.initState();
     session.initialize().then((_) {
-      if (!mounted || defaultTargetPlatform != TargetPlatform.android) return;
+      if (!mounted || !supportsDriveSync(defaultTargetPlatform)) return;
+      VideoRecordings.migrateLibraries().catchError((Object _) {
+        // Opening the library will retry if storage is temporarily unavailable.
+      });
       final sync = CloudSync.instance;
-      sync.enableJobs();
-      sync.onApplied = () => session.reloadSyncedData(sync.local.changedKeys);
+      if (defaultTargetPlatform == TargetPlatform.android) sync.enableJobs();
+      sync.onApplied = () async {
+        final wasActive = session.activeProfile != null;
+        await session.reloadSyncedData(sync.local.changedKeys);
+        if (mounted && wasActive && session.activeProfile == null) {
+          companionRoutes.navigator?.popUntil((route) => route.isFirst);
+        }
+      };
       sync.observeNetwork(
         Connectivity().onConnectivityChanged.map(
           (networks) => networks.any((n) => n != ConnectivityResult.none),
@@ -115,7 +127,11 @@ class _StreamlaneAppState extends State<StreamlaneApp> {
                   : AppTextScaler(media.textScaler, prefs.fontScale),
             ),
             child: widget.presentation == Presentation.touch
-                ? TouchScope(child: child ?? const SizedBox.shrink())
+                ? TouchScope(
+                    child: TouchOverlays(
+                      child: child ?? const SizedBox.shrink(),
+                    ),
+                  )
                 : FocusTooltips(child: child ?? const SizedBox.shrink()),
           );
         },

@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'dart:io';
+import 'recording_vault.dart';
 import '../domain/models.dart';
 import 'video_recordings.dart';
 
@@ -110,14 +110,18 @@ class RecordingLibrary {
   Future<void>? _loading;
   Future<void> _writes = Future.value();
 
-  Future<void> load() => _loading ??= _read();
+  Future<void> load() => _loading ??= _read().catchError((Object error) {
+    _loading = null;
+    throw error;
+  });
   Future<void> _read() async {
     await store.load();
     try {
       final file = await store.libraryFile();
       if (file == null) return;
       if (!await file.exists()) return;
-      final data = jsonDecode(await file.readAsString()) as Map;
+      final data =
+          jsonDecode(utf8.decode(await RecordingVault.readSmall(file))) as Map;
       tab = ContentType.values.where((t) => t.name == data['tab']).firstOrNull;
       sort =
           RecordingSort.values
@@ -139,12 +143,12 @@ class RecordingLibrary {
     final next = _writes.then((_) async {
       final file = await store.libraryFile();
       if (file == null) return;
-      final temp = File('${file.path}.tmp');
-      await temp.writeAsString(
-        jsonEncode({'tab': tab?.name, 'sort': sort.name, 'entries': _states}),
-        flush: true,
+      await RecordingVault.saveSmall(
+        file,
+        utf8.encode(
+          jsonEncode({'tab': tab?.name, 'sort': sort.name, 'entries': _states}),
+        ),
       );
-      await temp.rename(file.path);
     });
     _writes = next.catchError((Object _) {});
     return next;

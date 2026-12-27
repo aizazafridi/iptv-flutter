@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'caption_relay.dart';
+import 'caption_timeline.dart';
 import 'playback_diagnostics.dart';
 import 'ffmpeg_video_capture.dart';
 import 'video_recording_engine.dart';
@@ -13,6 +16,7 @@ import 'frame_preview.dart';
 class MediaKitEngine
     implements
         PlaybackEngine,
+        NativeLiveSubtitles,
         DiagnosticPlaybackEngine,
         QualityPlaybackEngine,
         AudioPlaybackEngine,
@@ -49,7 +53,14 @@ class MediaKitEngine
   MediaKitEngine({
     MPVLogLevel logLevel = MPVLogLevel.error,
     this.multiview = false,
-  }) : _player = Player(configuration: PlayerConfiguration(logLevel: logLevel));
+  }) : _player = Player(
+         configuration: PlayerConfiguration(logLevel: logLevel),
+       ) {
+    _trackListener = _player.stream.tracks.listen((tracks) {
+      _nativeTracks = tracks.subtitle;
+      _publishTracks();
+    });
+  }
   Stream<PlayerLog> get diagnosticLogs => _player.stream.log;
   late final VideoController _controller = VideoController(
     _player,
@@ -144,29 +155,94 @@ class MediaKitEngine
   @override
   Stream<String> get errors =>
       _player.stream.error.map((raw) => PlaybackFailure.from(raw).message);
+  final _tracks = StreamController<List<SubtitleOption>>.broadcast();
+  late final StreamSubscription<Tracks> _trackListener;
+  List<SubtitleTrack> _nativeTracks = [];
+  final _overlay = ValueNotifier<String?>(null);
+  StreamSubscription<Duration>? _clock;
+  CaptionRelay? _relay;
+  CaptionTimeline? _timeline;
+  int _generation = 0;
+  String? _service;
+  bool _bitmap = false;
+  bool _dvbSeen = false;
+
   @override
-  Stream<List<SubtitleOption>> get subtitles => _player.stream.tracks.map(
-    (tracks) => tracks.subtitle
-        .where((track) => track.id != 'auto' && track.id != 'no')
-        .map(
-          (track) => SubtitleOption(
-            track.id,
-            [track.title, track.language]
-                    .whereType<String>()
-                    .where((s) => s.isNotEmpty)
-                    .join(' - ')
-                    .isEmpty
-                ? '${track.codec == 'eia_608' ? 'CC' : 'Subtitle'} ${track.id}'
-                : [
-                    track.title,
-                    track.language,
-                  ].whereType<String>().where((s) => s.isNotEmpty).join(' - '),
-            language: track.language,
-            codec: track.codec,
-          ),
-        )
-        .toList(),
-  );
+  bool get supportsDvbSubtitles => _player.platform is NativePlayer;
+  @override
+  Stream<List<SubtitleOption>> get subtitles => _tracks.stream;
+
+  void _publishTracks() {
+    if (_disposed) return;
+    final live = _source?.isLive == true;
+    final options = <SubtitleOption>[];
+    for (final track in _nativeTracks) {
+      if (track.id == 'auto' || track.id == 'no') continue;
+      final codec = track.codec?.toLowerCase();
+      if (live && _relay != null && _isBitmap(codec) && !_dvbSeen) continue;
+      if (live &&
+          _relay != null &&
+          const {
+            'eia_608',
+            'cea_708',
+            'cc_dec',
+            'dvb_teletext',
+          }.contains(codec)) {
+        continue;
+      }
+      final name = [
+        track.title,
+        track.language,
+      ].whereType<String>().where((s) => s.isNotEmpty).join(' - ');
+      final label = codec == 'eia_608'
+          ? 'CC'
+          : _isBitmap(codec)
+          ? 'DVB subtitles'
+          : 'Subtitle';
+      options.add(
+        SubtitleOption(
+          track.id,
+          name.isEmpty ? '$label ${track.id}' : name,
+          language: track.language,
+          codec: track.codec,
+        ),
+      );
+    }
+    _tracks.add([...options, ...?_timeline?.tracks]);
+  }
+
+  bool _isBitmap(String? codec) => codec == 'dvb_subtitle' || codec == 'dvbsub';
+
+  void _refreshText() {
+    final id = _service;
+    _overlay.value = id != null
+        ? _timeline?.text(id) ?? ''
+        : _bitmap
+        ? ''
+        : null;
+  }
+
+  void _endRelay() {
+    _generation++;
+    _relay?.close();
+    _relay = null;
+    _timeline = null;
+    _dvbSeen = false;
+    _service = null;
+    unawaited(_clock?.cancel());
+    _clock = null;
+    if (!_disposed) _refreshText();
+  }
+
+  Future<void> _setBitmap(bool enabled) async {
+    if (enabled == _bitmap) return;
+    final native = _player.platform;
+    if (native is NativePlayer) {
+      await native.setProperty('sub-visibility', enabled ? 'yes' : 'no');
+      _bitmap = enabled;
+    }
+  }
+
   bool? _videoPtsSupported;
   @override
   Future<PlaybackDiagnostics> readDiagnostics() async {
@@ -255,19 +331,28 @@ class MediaKitEngine
 
   @override
   Future<void> selectSubtitle(String id) async {
-    final track = id == 'no'
+    final embedded = id.startsWith('ts:');
+    if (embedded && _timeline?.tracks.any((t) => t.id == id) != true) {
+      throw const ProviderException('Caption service is no longer available.');
+    }
+    final track = id == 'no' || embedded
         ? SubtitleTrack.no()
         : id == 'auto'
         ? SubtitleTrack.auto()
         : _player.state.tracks.subtitle.firstWhere((track) => track.id == id);
+    final bitmap =
+        _source?.isLive == true && _isBitmap(track.codec?.toLowerCase());
     await _player.setSubtitleTrack(track);
+    await _setBitmap(bitmap);
+    _service = embedded ? id : null;
+    _refreshText();
     // media_kit updates its Dart track state even when mpv rejects a decoder.
     // Verify the native selection rather than reporting CC as enabled falsely.
     final captionCodec = track.codec == 'eia_608' || track.codec == 'cea_708';
     final native = _player.platform;
     if (_source?.isLive == true &&
         id != 'no' &&
-        (captionCodec || id == 'auto') &&
+        (bitmap || captionCodec || id == 'auto') &&
         native is NativePlayer) {
       String? actual;
       try {
@@ -276,6 +361,8 @@ class MediaKitEngine
         /* Optional on some engines. */
       }
       if (actual == 'no') {
+        await _setBitmap(false);
+        _refreshText();
         throw const ProviderException(
           "The player could not start this channel's closed-caption decoder.",
         );
@@ -319,6 +406,10 @@ class MediaKitEngine
   @override
   Future<void> open(PlaybackSource source) async {
     await _capture.stop();
+    _endRelay();
+    final generation = _generation;
+    await _setBitmap(false);
+    _nativeTracks = [];
     _source = source;
     final native = _player.platform;
     if (native is NativePlayer && source.isLive) {
@@ -339,9 +430,49 @@ class MediaKitEngine
         }
       }
     }
-    await _player.open(
-      Media(source.uri.toString(), httpHeaders: source.headers),
-    );
+    if (!multiview && native is NativePlayer && CaptionRelay.accepts(source)) {
+      final timeline = CaptionTimeline();
+      final relay = await CaptionRelay.start(
+        source,
+        (id, ms, text) {
+          if (_disposed || generation != _generation) return;
+          if (timeline.add(id, ms, text)) _publishTracks();
+          if (_service != null) _refreshText();
+        },
+        onDvb: () {
+          if (_disposed || generation != _generation) return;
+          _dvbSeen = true;
+          _publishTracks();
+        },
+      );
+      if (_disposed || generation != _generation) {
+        relay?.close();
+        return;
+      }
+      if (relay != null) {
+        _relay = relay;
+        _timeline = timeline;
+        _clock = _player.stream.position.listen((position) {
+          if (_disposed || generation != _generation) return;
+          timeline.advance(position);
+          if (_service != null) _refreshText();
+        });
+      }
+    }
+    if (_disposed || generation != _generation) return;
+    try {
+      await _player.open(
+        _relay == null
+            ? Media(source.uri.toString(), httpHeaders: source.headers)
+            : Media(_relay!.uri.toString()),
+      );
+    } catch (_) {
+      if (_relay == null || generation != _generation) rethrow;
+      _endRelay();
+      await _player.open(
+        Media(source.uri.toString(), httpHeaders: source.headers),
+      );
+    }
   }
 
   @override
@@ -353,10 +484,18 @@ class MediaKitEngine
   @override
   Future<void> setRate(double rate) => _player.setRate(rate);
   @override
-  Future<void> stop() => _player.stop();
+  Future<void> stop() {
+    _endRelay();
+    return _player.stop();
+  }
+
   @override
   Future<void> dispose() async {
     _disposed = true;
+    _endRelay();
+    await _trackListener.cancel();
+    unawaited(_tracks.close());
+    _overlay.dispose();
     await _capture.stop();
     await _preview?.dispose();
     await _player.dispose();
@@ -392,34 +531,38 @@ class MediaKitEngine
           ),
         ),
         IgnorePointer(
-          child: StreamBuilder<List<String>>(
-            stream: _player.stream.subtitle,
-            initialData: _player.state.subtitle,
-            builder: (_, snapshot) => ValueListenableBuilder<double>(
-              valueListenable: _subtitleInset,
-              builder: (_, inset, _) => Align(
-                alignment: appearance.alignment,
-                child: AnimatedPadding(
-                  duration: const Duration(milliseconds: 170),
-                  curve: Curves.easeOut,
-                  padding: EdgeInsets.fromLTRB(
-                    24,
-                    24,
-                    24,
-                    24 + (appearance.position == 'Bottom' ? inset : 0),
-                  ),
-                  child: Text(
-                    (snapshot.data ?? [])
-                        .where((line) => line.trim().isNotEmpty)
-                        .join('\n'),
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: appearance.size,
-                      color: SubtitleAppearance.colors[appearance.color],
-                      backgroundColor: Colors.black54,
-                      shadows: const [
-                        Shadow(color: Colors.black, blurRadius: 3),
-                      ],
+          child: ValueListenableBuilder<String?>(
+            valueListenable: _overlay,
+            builder: (_, overrideText, _) => StreamBuilder<List<String>>(
+              stream: _player.stream.subtitle,
+              initialData: _player.state.subtitle,
+              builder: (_, snapshot) => ValueListenableBuilder<double>(
+                valueListenable: _subtitleInset,
+                builder: (_, inset, _) => Align(
+                  alignment: appearance.alignment,
+                  child: AnimatedPadding(
+                    duration: const Duration(milliseconds: 170),
+                    curve: Curves.easeOut,
+                    padding: EdgeInsets.fromLTRB(
+                      24,
+                      24,
+                      24,
+                      24 + (appearance.position == 'Bottom' ? inset : 0),
+                    ),
+                    child: Text(
+                      overrideText ??
+                          (snapshot.data ?? [])
+                              .where((line) => line.trim().isNotEmpty)
+                              .join('\n'),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: appearance.size,
+                        color: SubtitleAppearance.colors[appearance.color],
+                        backgroundColor: Colors.black54,
+                        shadows: const [
+                          Shadow(color: Colors.black, blurRadius: 3),
+                        ],
+                      ),
                     ),
                   ),
                 ),

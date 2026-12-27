@@ -1,3 +1,4 @@
+import 'package:iptv_flutter/playback/playback_engine.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -41,6 +42,11 @@ class CaptionEngine extends StableEngine
     await captionTracks.close();
     await super.dispose();
   }
+}
+
+class BitmapEngine extends CaptionEngine implements NativeLiveSubtitles {
+  @override
+  bool get supportsDvbSubtitles => true;
 }
 
 const english = SubtitleOption(
@@ -118,6 +124,38 @@ void main() {
         ).loadChoice('live-cc:alice'),
         isNull,
       );
+      captions.dispose();
+      await engine.dispose();
+    },
+  );
+  test(
+    'DVB-capable native players expose bitmap tracks, prefer real CC1 and clear old services',
+    () async {
+      final engine = BitmapEngine();
+      final captions = LiveCaptions(
+        engine: engine,
+        preferences: const SubtitlePreferences(),
+        profile: 'bob',
+      );
+      await captions.beginStream(true);
+      await captions.restore();
+      const bitmap = SubtitleOption('4', 'DVB', codec: 'dvb_subtitle');
+      captions.updateTracks([
+        bitmap,
+        const SubtitleOption('5', 'Raw Teletext', codec: 'dvb_teletext'),
+      ]);
+      expect(captions.tracks.single.id, '4');
+      await captions.choose('auto');
+      expect(engine.selected, '4');
+      captions.updateTracks([
+        bitmap,
+        const SubtitleOption('ts:CC1', 'CC1 (608)', codec: 'eia_608'),
+      ]);
+      await Future<void>.delayed(Duration.zero);
+      expect(engine.selected, 'ts:CC1');
+      await captions.beginStream(true);
+      expect(captions.tracks, isEmpty);
+      expect(engine.selected, 'no');
       captions.dispose();
       await engine.dispose();
     },

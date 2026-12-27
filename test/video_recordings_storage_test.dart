@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:iptv_flutter/data/video_recordings.dart';
+import 'package:iptv_flutter/data/recording_vault.dart';
 import 'package:iptv_flutter/application/video_recorder.dart';
 import 'package:iptv_flutter/application/watch_history.dart';
 import 'package:iptv_flutter/application/category_locks.dart';
@@ -16,7 +17,9 @@ class FileRecorder implements VideoRecordingEngine {
   @override
   Future<void> startVideoRecording(String path) async {
     output = File(path);
-    await output!.writeAsBytes(List.filled(fail ? 0 : 4096, 1));
+    if (fail) return;
+    final vault = await RecordingVault.open(output!, create: true);
+    await vault.write(output!, Stream.value(List.filled(4096, 1)));
   }
 
   @override

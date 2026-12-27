@@ -9,6 +9,8 @@ import '../my_list_button.dart';
 import '../cast_wikipedia_dialog.dart';
 import '../catalog_poster_artwork.dart';
 import 'mobile_art.dart';
+import 'mobile_layout.dart';
+import '../continue_watching_artwork.dart' show watchingTitle;
 
 class MobileDetails extends StatefulWidget {
   final MediaDetails info;
@@ -45,6 +47,8 @@ class _MobileDetailsState extends State<MobileDetails> {
   @override
   Widget build(BuildContext context) {
     final info = widget.info;
+    final layout = MobileLayout(MediaQuery.of(context));
+    final side = layout.dual && layout.wide;
     final meta = [
       info.ageRating,
       info.duration,
@@ -57,81 +61,122 @@ class _MobileDetailsState extends State<MobileDetails> {
       child: CustomScrollView(
         slivers: [
           SliverToBoxAdapter(
-            child: Stack(
+            child: Flex(
+              direction: side ? Axis.horizontal : Axis.vertical,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                MobileHero(info: info, logo: widget.logo),
-                const Positioned(
-                  left: 8,
-                  top: 8,
-                  child: Material(
-                    color: Colors.black54,
-                    shape: CircleBorder(),
-                    child: BackButton(color: Colors.white),
+                Flexible(
+                  flex: side ? 5 : 0,
+                  fit: FlexFit.tight,
+                  child: Stack(
+                    children: [
+                      MobileHero(
+                        info: info,
+                        logo: widget.logo,
+                        separateTitle: layout.expanded,
+                      ),
+                      const Positioned(
+                        left: 8,
+                        top: 8,
+                        child: Material(
+                          color: Colors.black54,
+                          shape: CircleBorder(),
+                          child: BackButton(color: Colors.white),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Flexible(
+                  flex: side ? 4 : 0,
+                  fit: FlexFit.tight,
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (layout.expanded)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Text(
+                              watchingTitle(info.item),
+                              style: Theme.of(context).textTheme.headlineSmall
+                                  ?.copyWith(fontWeight: FontWeight.bold),
+                            ),
+                          ),
+                        if (meta.isNotEmpty) Text(meta),
+                        Wrap(
+                          spacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            FilledButton.icon(
+                              onPressed: widget.play,
+                              icon: const Icon(Icons.play_arrow),
+                              label: Text(widget.resume ? 'Resume' : 'Play'),
+                            ),
+                            MyListButton(
+                              provider: widget.provider,
+                              item: info.item,
+                              showLabel: true,
+                            ),
+                            if (widget.resume)
+                              TextButton(
+                                onPressed: widget.restart,
+                                child: const Text('Start over'),
+                              ),
+                            if (widget.trailer != null)
+                              TextButton.icon(
+                                onPressed: widget.trailer,
+                                icon: const Icon(Icons.theaters),
+                                label: const Text('Trailer'),
+                              ),
+                          ],
+                        ),
+                        if (info.synopsis.isNotEmpty) ...[
+                          Text(
+                            info.synopsis,
+                            maxLines: expanded ? null : 4,
+                            overflow: expanded
+                                ? TextOverflow.visible
+                                : TextOverflow.ellipsis,
+                          ),
+                          if (info.synopsis.length > 110)
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton(
+                                onPressed: () =>
+                                    setState(() => expanded = !expanded),
+                                child: Text(
+                                  expanded ? 'Show less' : 'Read more',
+                                ),
+                              ),
+                            ),
+                        ],
+                        if (widget.seasonSelector != null)
+                          widget.seasonSelector!,
+                      ],
+                    ),
                   ),
                 ),
               ],
             ),
           ),
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (meta.isNotEmpty) Text(meta),
-                  Wrap(
-                    spacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      FilledButton.icon(
-                        onPressed: widget.play,
-                        icon: const Icon(Icons.play_arrow),
-                        label: Text(widget.resume ? 'Resume' : 'Play'),
-                      ),
-                      MyListButton(
-                        provider: widget.provider,
-                        item: info.item,
-                        showLabel: true,
-                      ),
-                      if (widget.resume)
-                        TextButton(
-                          onPressed: widget.restart,
-                          child: const Text('Start over'),
-                        ),
-                      if (widget.trailer != null)
-                        TextButton.icon(
-                          onPressed: widget.trailer,
-                          icon: const Icon(Icons.theaters),
-                          label: const Text('Trailer'),
-                        ),
-                    ],
-                  ),
-                  if (info.synopsis.isNotEmpty) ...[
-                    Text(
-                      info.synopsis,
-                      maxLines: expanded ? null : 4,
-                      overflow: expanded
-                          ? TextOverflow.visible
-                          : TextOverflow.ellipsis,
-                    ),
-                    if (info.synopsis.length > 110)
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton(
-                          onPressed: () => setState(() => expanded = !expanded),
-                          child: Text(expanded ? 'Show less' : 'Read more'),
-                        ),
-                      ),
-                  ],
-                  if (widget.seasonSelector != null) widget.seasonSelector!,
-                ],
-              ),
-            ),
-          ),
           if (widget.episodes != null)
             SliverPadding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              sliver: widget.episodes,
+              sliver:
+                  side &&
+                      layout.size.width >= 1050 &&
+                      layout.text.scale(16) <= 20
+                  ? SliverGrid(
+                      delegate: widget.episodes!.delegate,
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 2,
+                        crossAxisSpacing: 24,
+                        mainAxisExtent: layout.text.scale(16) * 7.5 + 32,
+                      ),
+                    )
+                  : widget.episodes,
             ),
           SliverToBoxAdapter(
             child: Padding(

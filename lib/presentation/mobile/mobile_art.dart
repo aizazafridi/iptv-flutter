@@ -122,7 +122,7 @@ class MobileCard extends StatelessWidget {
 class MobileHero extends StatefulWidget {
   final MediaDetails info;
   final VoidCallback? play, details;
-  final bool resume;
+  final bool resume, separateTitle;
   final Uri? logo;
   const MobileHero({
     super.key,
@@ -131,6 +131,7 @@ class MobileHero extends StatefulWidget {
     this.details,
     this.logo,
     this.resume = false,
+    this.separateTitle = false,
   });
   @override
   State<MobileHero> createState() => _MobileHeroState();
@@ -153,7 +154,7 @@ class _MobileHeroState extends State<MobileHero> {
   @override
   Widget build(BuildContext context) {
     final info = widget.info;
-    final l = MobileLayout(MediaQuery.of(context));
+    final media = MediaQuery.of(context);
     final rating = double.tryParse(info.rating) ?? info.item.rating ?? 0;
     final meta = [
       if (info.item.releaseYear != null)
@@ -174,130 +175,167 @@ class _MobileHeroState extends State<MobileHero> {
         height: 1.12,
       ),
     );
-    return FutureBuilder(
-      future: art,
-      builder: (context, s) {
-        final image = s.data?.$1 ?? info.backdrop;
-        final logo = s.data?.$2 ?? widget.logo;
-        final poster = info.artwork ?? info.item.artwork;
-        Widget fallback() => poster == null
-            ? const Center(
-                child: Icon(
-                  Icons.movie_outlined,
-                  size: 48,
-                  color: Colors.white38,
-                ),
-              )
-            : SharedArtworkImage(
-                imageUrl: poster.toString(),
-                fit: BoxFit.contain,
-                posterPixels: 420,
-                alignment: Alignment.topCenter,
-              );
-        return Stack(
-          children: [
-            Positioned.fill(
-              child: ColoredBox(
-                color: const Color(0xff121720),
-                child: image == null
-                    ? fallback()
-                    : SharedArtworkImage(
-                        imageUrl: image.toString(),
-                        kind: ArtworkKind.backdrop,
-                        fit: BoxFit.cover,
-                        alignment: const Alignment(0, -.35),
-                        errorWidget: (_, _, _) => fallback(),
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final l = MobileLayout(media, width: bounds.maxWidth);
+        final cinema = l.expanded && bounds.maxWidth > l.hero * 1.85;
+        return FutureBuilder(
+          future: art,
+          builder: (context, s) {
+            final image = s.data?.$1 ?? info.backdrop;
+            final logo = s.data?.$2 ?? widget.logo;
+            final poster = info.artwork ?? info.item.artwork;
+            Widget fallback() => poster == null
+                ? const Center(
+                    child: Icon(
+                      Icons.movie_outlined,
+                      size: 48,
+                      color: Colors.white38,
+                    ),
+                  )
+                : SharedArtworkImage(
+                    imageUrl: poster.toString(),
+                    fit: BoxFit.contain,
+                    posterPixels: 420,
+                    alignment: Alignment.topCenter,
+                  );
+            return Stack(
+              children: [
+                Positioned.fill(
+                  child: ColoredBox(
+                    color: l.expanded
+                        ? context.skin.surface
+                        : const Color(0xff121720),
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: FractionallySizedBox(
+                        widthFactor: cinema ? .74 : 1,
+                        heightFactor: 1,
+                        child: image == null
+                            ? fallback()
+                            : SharedArtworkImage(
+                                imageUrl: image.toString(),
+                                kind: ArtworkKind.backdrop,
+                                fit: BoxFit.cover,
+                                alignment: const Alignment(0, -.35),
+                                errorWidget: (_, _, _) => fallback(),
+                              ),
                       ),
-              ),
-            ),
-            const Positioned.fill(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.transparent,
-                      Color(0x88000000),
-                      Color(0xf5000000),
-                    ],
-                    stops: [.08, .55, 1],
+                    ),
                   ),
                 ),
-              ),
-            ),
-            Container(
-              constraints: BoxConstraints(minHeight: l.hero),
-              width: double.infinity,
-              padding: EdgeInsets.fromLTRB(l.pad, 64, l.pad, 16),
-              alignment: Alignment.bottomLeft,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (logo != null)
-                    Semantics(
-                      label: info.item.name,
-                      child: SharedArtworkImage(
-                        imageUrl: logo.toString(),
-                        kind: ArtworkKind.logo,
-                        height: 46,
-                        width: 240,
-                        fit: BoxFit.contain,
-                        alignment: Alignment.centerLeft,
-                        placeholder: (_, _) => title,
-                        errorWidget: (_, _, _) => title,
-                      ),
-                    )
-                  else
-                    title,
-                  if (meta.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 5),
-                      child: Text(
-                        meta,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 13,
+                if (cinema)
+                  Positioned.fill(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            context.skin.surface,
+                            context.skin.surface.withValues(alpha: 0),
+                          ],
+                          stops: const [.265, .72],
                         ),
                       ),
                     ),
-                  if (widget.details != null && info.synopsis.isNotEmpty)
-                    Text(
-                      info.synopsis,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Colors.white70),
-                    ),
-                  if (widget.details != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 10),
-                      child: Wrap(
-                        spacing: 10,
-                        children: [
-                          FilledButton.icon(
-                            onPressed: widget.play,
-                            icon: const Icon(Icons.play_arrow),
-                            label: Text(widget.resume ? 'Resume' : 'Play'),
-                          ),
-                          TextButton.icon(
-                            style: TextButton.styleFrom(
-                              foregroundColor: Colors.white,
-                              backgroundColor: Colors.white12,
-                            ),
-                            onPressed: widget.details,
-                            icon: const Icon(Icons.info_outline),
-                            label: const Text('Details'),
-                          ),
+                  ),
+                const Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.transparent,
+                          Color(0x88000000),
+                          Color(0xf5000000),
                         ],
+                        stops: [.08, .55, 1],
                       ),
                     ),
-                ],
-              ),
-            ),
-          ],
+                  ),
+                ),
+                Container(
+                  constraints: BoxConstraints(minHeight: l.hero),
+                  width: double.infinity,
+                  padding: EdgeInsets.fromLTRB(
+                    l.pad,
+                    widget.details != null && l.expanded ? 16 : 64,
+                    cinema ? bounds.maxWidth * .44 : l.pad,
+                    16,
+                  ),
+                  alignment: Alignment.bottomLeft,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (logo != null)
+                        Semantics(
+                          label: info.item.name,
+                          child: SharedArtworkImage(
+                            imageUrl: logo.toString(),
+                            kind: ArtworkKind.logo,
+                            height: 46,
+                            width: 240,
+                            fit: BoxFit.contain,
+                            alignment: Alignment.centerLeft,
+                            placeholder: (_, _) => title,
+                            errorWidget: (_, _, _) => title,
+                          ),
+                        )
+                      else if (!widget.separateTitle)
+                        title,
+                      if (meta.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 5),
+                          child: Text(
+                            meta,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                      if (widget.details != null &&
+                          info.synopsis.isNotEmpty &&
+                          (!l.expanded ||
+                              (l.hero >= 275 && l.text.scale(14) <= 18)))
+                        Text(
+                          info.synopsis,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white70),
+                        ),
+                      if (widget.details != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: Wrap(
+                            spacing: 10,
+                            children: [
+                              FilledButton.icon(
+                                onPressed: widget.play,
+                                icon: const Icon(Icons.play_arrow),
+                                label: Text(widget.resume ? 'Resume' : 'Play'),
+                              ),
+                              TextButton.icon(
+                                style: TextButton.styleFrom(
+                                  foregroundColor: Colors.white,
+                                  backgroundColor: Colors.white12,
+                                ),
+                                onPressed: widget.details,
+                                icon: const Icon(Icons.info_outline),
+                                label: const Text('Details'),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            );
+          },
         );
       },
     );

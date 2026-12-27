@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'mobile_layout.dart';
 import 'package:flutter/material.dart';
 import '../../application/category_locks.dart';
 import '../../application/my_list.dart';
@@ -15,10 +16,14 @@ class MobileLive extends StatefulWidget {
   final IptvProvider provider;
   final Future<void> Function(ContentItem) tune;
   final bool guide, active;
+  final ContentItem? playing;
+  final Future<List<EpgProgramme>>? playingGuide;
   const MobileLive({
     super.key,
     required this.provider,
     required this.tune,
+    this.playing,
+    this.playingGuide,
     this.active = true,
     this.guide = false,
   });
@@ -85,6 +90,7 @@ class _MobileLiveState extends State<MobileLive> {
   }
 
   void restrict() {
+    categoryData = null;
     if (mounted) {
       release?.call();
       release = null;
@@ -136,37 +142,48 @@ class _MobileLiveState extends State<MobileLive> {
   }
 
   Future<List<EpgProgramme>> guide(ContentItem channel) =>
-      guides.putIfAbsent(channel.id, () {
-        final i = lane++ % lanes.length;
-        final task = lanes[i].then((_) async {
-          if (!mounted || p is! EpgProvider) return <EpgProgramme>[];
-          try {
-            return await (p as EpgProvider).getEpg(channel);
-          } catch (_) {
-            return <EpgProgramme>[];
-          }
+      channel.id == widget.playing?.id && widget.playingGuide != null
+      ? widget.playingGuide!
+      : guides.putIfAbsent(channel.id, () {
+          final i = lane++ % lanes.length;
+          final task = lanes[i].then((_) async {
+            if (!mounted || p is! EpgProvider) return <EpgProgramme>[];
+            try {
+              return await (p as EpgProvider).getEpg(channel);
+            } catch (_) {
+              return <EpgProgramme>[];
+            }
+          });
+          lanes[i] = task.then<void>((_) {});
+          if (guides.length >= 80) guides.remove(guides.keys.first);
+          return task;
         });
-        lanes[i] = task.then<void>((_) {});
-        if (guides.length >= 80) guides.remove(guides.keys.first);
-        return task;
-      });
-  Future<void> categories() async {
+  Future<List<Category>>? categoryData;
+  Future<List<Category>> loadCategories() =>
+      categoryData ??= p.getCategories(ContentType.live);
+  Future<void> categories([Category? chosen]) async {
     try {
-      final rows = await p.getCategories(ContentType.live);
+      final rows =
+          MobileLayout.classify(MediaQuery.sizeOf(context)) ==
+              TouchWidth.compact
+          ? await p.getCategories(ContentType.live)
+          : await loadCategories();
       if (!mounted) return;
-      final c = await showModalBottomSheet<Category>(
-        context: context,
-        useSafeArea: true,
-        builder: (context) => SafeArea(
-          child: ListView.builder(
-            itemCount: rows.length,
-            itemBuilder: (_, i) => ListTile(
-              title: Text(rows[i].name),
-              onTap: () => Navigator.pop(context, rows[i]),
+      final c =
+          chosen ??
+          await showModalBottomSheet<Category>(
+            context: context,
+            useSafeArea: true,
+            builder: (context) => SafeArea(
+              child: ListView.builder(
+                itemCount: rows.length,
+                itemBuilder: (_, i) => ListTile(
+                  title: Text(rows[i].name),
+                  onTap: () => Navigator.pop(context, rows[i]),
+                ),
+              ),
             ),
-          ),
-        ),
-      );
+          );
       if (!mounted || c == null) return;
       final close = await requestCategoryAccess(context, p, c);
       if (close == null) return;
@@ -179,6 +196,7 @@ class _MobileLiveState extends State<MobileLive> {
       category = c;
       reload();
     } catch (_) {
+      categoryData = null;
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Could not open channels')),
@@ -282,7 +300,11 @@ class _MobileLiveState extends State<MobileLive> {
                 ExpansionTile(
                   title: Text(e.title),
                   subtitle: Text('${time(e.start)} – ${time(e.end)}'),
-                  initiallyExpanded: e.isCurrent(DateTime.now()),
+                  initiallyExpanded:
+                      (MobileLayout.classify(MediaQuery.sizeOf(ctx)) !=
+                              TouchWidth.compact &&
+                          rows.length == 1) ||
+                      e.isCurrent(DateTime.now()),
                   children: [ListTile(title: Text(e.description))],
                 ),
             ],
@@ -303,6 +325,9 @@ class _MobileLiveState extends State<MobileLive> {
           : all.where((e) => e.end.isAfter(now)).take(2).toList();
       final logo = c.artwork;
       final name = ListTile(
+        selected: widget.playing?.id == c.id,
+        selectedColor: context.skin.accent,
+        selectedTileColor: context.skin.accent.withValues(alpha: .14),
         contentPadding: const EdgeInsets.symmetric(horizontal: 10),
         leading: logo == null
             ? const Icon(Icons.live_tv)
@@ -360,8 +385,102 @@ class _MobileLiveState extends State<MobileLive> {
       );
     },
   );
+  Widget categoryPane() => FutureBuilder(
+    future: loadCategories(),
+    builder: (context, s) {
+      if (s.hasError) {
+        return Center(
+          child: TextButton(
+            onPressed: () => setState(() => categoryData = null),
+            child: const Text('Retry categories'),
+          ),
+        );
+      }
+      final rows = s.data;
+      if (rows == null) return const Center(child: CircularProgressIndicator());
+      return ListView.builder(
+        primary: false,
+        key: const PageStorageKey('live-categories'),
+        itemCount: rows.length,
+        itemBuilder: (_, i) => ListTile(
+          selected: category?.id == rows[i].id,
+          selectedTileColor: context.skin.accent.withValues(alpha: .14),
+          title: Text(
+            rows[i].name,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          onTap: () => categories(rows[i]),
+        ),
+      );
+    },
+  );
+
+  Widget timelineHeader() {
+    final start = midnight;
+    final hours = DateTime(
+      start.year,
+      start.month,
+      start.day + 1,
+    ).difference(start).inHours;
+    return Material(
+      color: context.skin.surface,
+      child: Row(
+        children: [
+          const SizedBox(
+            width: 255,
+            child: Padding(
+              padding: EdgeInsets.only(left: 16),
+              child: Text('Channels'),
+            ),
+          ),
+          Expanded(
+            child: _GuideTrack(
+              offset: timeline,
+              child: Row(
+                children: [
+                  for (int i = 0; i < hours; i++)
+                    SizedBox(
+                      width: 180,
+                      child: Text(
+                        time(start.add(Duration(hours: i))),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
-  Widget build(BuildContext context) => FutureBuilder(
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, bounds) {
+      final layout = MobileLayout(MediaQuery.of(context));
+      final timelineVisible =
+          widget.guide &&
+          (bounds.maxWidth >= 680 ||
+              (layout.expanded && bounds.maxWidth >= 560));
+      final side = !widget.guide && layout.dual && bounds.maxWidth >= 490;
+      return Row(
+        children: [
+          SizedBox(
+            width: side ? (bounds.maxWidth * .32).clamp(176, 260) : 0,
+            child: side
+                ? Material(color: context.skin.sidebar, child: categoryPane())
+                : null,
+          ),
+          Expanded(child: channelList(timelineVisible, layout.expanded)),
+        ],
+      );
+    },
+  );
+
+  Widget channelList(bool timelineVisible, bool tablet) => FutureBuilder(
     future: data,
     builder: (context, s) {
       final rows = s.data ?? [];
@@ -375,28 +494,38 @@ class _MobileLiveState extends State<MobileLive> {
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
-              child: TextField(
-                controller: input,
-                decoration: InputDecoration(
-                  hintText: 'Search channels',
-                  prefixIcon: const Icon(Icons.search),
-                  suffixIcon: IconButton(
-                    tooltip: 'Clear',
-                    icon: const Icon(Icons.clear),
-                    onPressed: () {
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: tablet
+                        ? MobileLayout.fieldWidth
+                        : double.infinity,
+                  ),
+                  child: TextField(
+                    controller: input,
+                    decoration: InputDecoration(
+                      hintText: 'Search channels',
+                      prefixIcon: const Icon(Icons.search),
+                      suffixIcon: IconButton(
+                        tooltip: 'Clear',
+                        icon: const Icon(Icons.clear),
+                        onPressed: () {
+                          debounce?.cancel();
+                          input.clear();
+                          setState(() => query = '');
+                        },
+                      ),
+                    ),
+                    onChanged: (v) {
                       debounce?.cancel();
-                      input.clear();
-                      setState(() => query = '');
+                      debounce = Timer(
+                        const Duration(milliseconds: 250),
+                        () => setState(() => query = v.toLowerCase().trim()),
+                      );
                     },
                   ),
                 ),
-                onChanged: (v) {
-                  debounce?.cancel();
-                  debounce = Timer(
-                    const Duration(milliseconds: 250),
-                    () => setState(() => query = v.toLowerCase().trim()),
-                  );
-                },
               ),
             ),
           ),
@@ -454,6 +583,13 @@ class _MobileLiveState extends State<MobileLive> {
               ),
             ),
           ),
+          if (timelineVisible && tablet)
+            PinnedHeaderSliver(
+              child: SizedBox(
+                height: MediaQuery.textScalerOf(context).scale(16) * 1.5 + 24,
+                child: timelineHeader(),
+              ),
+            ),
           if (s.connectionState != ConnectionState.done)
             const SliverToBoxAdapter(child: LinearProgressIndicator())
           else if (s.hasError)
@@ -470,10 +606,7 @@ class _MobileLiveState extends State<MobileLive> {
           else
             SliverList.builder(
               itemCount: matches.length,
-              itemBuilder: (_, i) => tile(
-                matches[i],
-                widget.guide && MediaQuery.sizeOf(context).width >= 680,
-              ),
+              itemBuilder: (_, i) => tile(matches[i], timelineVisible),
             ),
         ],
       );

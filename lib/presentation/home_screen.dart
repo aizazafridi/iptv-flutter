@@ -1,3 +1,4 @@
+import '../cloud/sync_config.dart';
 import '../core/device/device_classifier.dart';
 import 'cloud_sync_settings.dart';
 import 'dart:async';
@@ -509,7 +510,7 @@ class _HomeScreenState extends State<HomeScreen> {
     lastProfileId: widget.session.lastProfileId,
     error: widget.session.error,
     onRestore:
-        Theme.of(context).platform == TargetPlatform.android &&
+        supportsDriveSync(Theme.of(context).platform) &&
             widget.session.profiles.isEmpty
         ? () => Navigator.push(
             context,

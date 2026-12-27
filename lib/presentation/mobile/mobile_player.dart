@@ -15,6 +15,77 @@ class _MobilePlayerState extends State<_MobilePlayer> {
   bool modified = false;
   double? scrub;
   Timer? hide;
+  bool theater = false;
+  MobileLive? browser;
+  Timer? programmeClock;
+
+  void prepareBrowser(ContentItem item) {
+    if (browser?.playing?.id == item.id) return;
+    final provider = p.widget.provider!;
+    final load =
+        p.widget.channelEpg ??
+        (provider is EpgProvider ? (provider as EpgProvider).getEpg : null);
+    final guide = load == null
+        ? null
+        : Future.sync(() => load(item)).catchError((_) => <EpgProgramme>[]);
+    browser = MobileLive(
+      provider: provider,
+      playing: item,
+      playingGuide: guide,
+      tune: (channel) async {
+        if (!p.switchingChannel &&
+            channel.id != (p.liveChannel ?? p.widget.item)?.id) {
+          await p.switchLiveChannel(channel);
+        }
+      },
+    );
+    programmeClock ??= Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted &&
+          !theater &&
+          MobileLayout.classify(MediaQuery.sizeOf(context)) !=
+              TouchWidth.compact) {
+        setState(() {
+          // Refresh programme labels without reloading the channel list.
+          browser = MobileLive(
+            provider: provider,
+            playing: browser!.playing,
+            playingGuide: browser!.playingGuide,
+            tune: browser!.tune,
+          );
+        });
+      }
+    });
+  }
+
+  Widget nowPlaying(ContentItem item) => FutureBuilder(
+    future: browser?.playingGuide,
+    key: ValueKey(item.id),
+    builder: (context, s) {
+      final now = DateTime.now();
+      final current = s.data?.where((e) => e.isCurrent(now)).firstOrNull;
+      String time(DateTime date) =>
+          TimeOfDay.fromDateTime(date.toLocal()).format(context);
+      return SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(item.name, style: Theme.of(context).textTheme.titleMedium),
+            if (current != null) ...[
+              Text(
+                '${time(current.start)} - ${time(current.end)}  ${current.title}',
+              ),
+              if (current.description.isNotEmpty)
+                Text(
+                  current.description,
+                  style: TextStyle(color: context.skin.secondaryText),
+                ),
+            ],
+          ],
+        ),
+      );
+    },
+  );
   @override
   void initState() {
     super.initState();
@@ -54,6 +125,7 @@ class _MobilePlayerState extends State<_MobilePlayer> {
 
   @override
   void dispose() {
+    programmeClock?.cancel();
     hide?.cancel();
     if (modified) unawaited(platform.invokeMethod<void>('brightness', -1.0));
     super.dispose();
@@ -218,6 +290,13 @@ class _MobilePlayerState extends State<_MobilePlayer> {
   @override
   Widget build(BuildContext context) {
     final live = p.source.isLive;
+    final layout = MobileLayout(MediaQuery.of(context));
+    final item = p.liveChannel ?? p.widget.item;
+    final workspace =
+        live && layout.expanded && p.widget.provider != null && item != null;
+    final split = workspace && !theater;
+    if (split) prepareBrowser(item);
+    final control = layout.controlSize;
     final end = p.duration.inMilliseconds.toDouble();
     final next = p.showingUpNext ? p.upNextEpisode : null;
     final recorder = p.videoRecorder;
@@ -225,6 +304,12 @@ class _MobilePlayerState extends State<_MobilePlayer> {
     Widget button(String label, IconData icon, VoidCallback action) =>
         IconButton(
           tooltip: label,
+          style: layout.expanded
+              ? IconButton.styleFrom(
+                  minimumSize: Size.square(control),
+                  iconSize: layout.dual ? 30 : 26,
+                )
+              : null,
           color: Colors.white,
           icon: Icon(icon),
           onPressed: () {
@@ -234,273 +319,340 @@ class _MobilePlayerState extends State<_MobilePlayer> {
         );
     void jump(int sign) =>
         p.seek(p.position + Duration(seconds: sign * p.seekSeconds));
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: LayoutBuilder(
-        builder: (context, b) => Stack(
-          fit: StackFit.expand,
-          children: [
-            Center(
-              child: AspectRatio(
-                aspectRatio: p.fullscreen ? b.maxWidth / b.maxHeight : 16 / 9,
-                child: p.videoSurface,
-              ),
+    final surface = LayoutBuilder(
+      builder: (context, b) => Stack(
+        fit: StackFit.expand,
+        children: [
+          Center(
+            child: AspectRatio(
+              aspectRatio: split
+                  ? 16 / 9
+                  : p.fullscreen
+                  ? b.maxWidth / b.maxHeight
+                  : 16 / 9,
+              child: p.videoSurface,
             ),
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () {
-                setState(() => visible = !visible);
-                schedule();
-              },
-              onDoubleTapDown: live
-                  ? null
-                  : (d) => jump(d.localPosition.dx < b.maxWidth / 2 ? -1 : 1),
-              onVerticalDragUpdate: (d) {
-                final x = d.localPosition.dx;
-                if (x < 24 || x > b.maxWidth - 24) return;
-                final left = x < b.maxWidth / 2;
-                adjust(
-                  left,
-                  (left ? brightness : volume) -
-                      d.delta.dy / b.maxHeight * (left ? 1 : 100),
-                );
-              },
+          ),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              setState(() => visible = !visible);
+              schedule();
+            },
+            onDoubleTapDown: live
+                ? null
+                : (d) => jump(d.localPosition.dx < b.maxWidth / 2 ? -1 : 1),
+            onVerticalDragUpdate: (d) {
+              final x = d.localPosition.dx;
+              if (x < 24 || x > b.maxWidth - 24) return;
+              final left = x < b.maxWidth / 2;
+              adjust(
+                left,
+                (left ? brightness : volume) -
+                    d.delta.dy / b.maxHeight * (left ? 1 : 100),
+              );
+            },
+          ),
+          if (p.starting || p.buffering || p.switchingChannel)
+            const IgnorePointer(
+              child: Center(child: CircularProgressIndicator()),
             ),
-            if (p.starting || p.buffering || p.switchingChannel)
-              const IgnorePointer(
-                child: Center(child: CircularProgressIndicator()),
-              ),
-            if (show)
-              IgnorePointer(
-                child: ColoredBox(color: Colors.black.withValues(alpha: .4)),
-              ),
-            SafeArea(
-              child: Stack(
-                children: [
-                  if (show)
-                    Align(
-                      alignment: Alignment.topCenter,
-                      child: Row(
-                        children: [
-                          button('Back', Icons.arrow_back, p.confirmLiveExit),
+          if (show)
+            IgnorePointer(
+              child: ColoredBox(color: Colors.black.withValues(alpha: .4)),
+            ),
+          SafeArea(
+            child: Stack(
+              children: [
+                if (show)
+                  Align(
+                    alignment: Alignment.topCenter,
+                    child: Row(
+                      children: [
+                        button('Back', Icons.arrow_back, p.confirmLiveExit),
+                        Expanded(
+                          child: Text(
+                            p.source.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white),
+                          ),
+                        ),
+                        if (live && recorder != null)
+                          IconButton(
+                            tooltip: recorder.recording
+                                ? 'Stop recording'
+                                : 'Record',
+                            color: Colors.redAccent,
+                            icon: Icon(
+                              recorder.recording
+                                  ? Icons.stop_circle
+                                  : Icons.fiber_manual_record,
+                            ),
+                            onPressed: recorder.busy
+                                ? null
+                                : () {
+                                    schedule();
+                                    p.toggleFileRecording();
+                                  },
+                          )
+                        else if (recorder?.recording == true)
+                          const Icon(
+                            Icons.fiber_manual_record,
+                            color: Colors.red,
+                          ),
+                        if (pip)
+                          button(
+                            'Picture in picture',
+                            Icons.picture_in_picture,
+                            enterPip,
+                          ),
+                        button('More', Icons.more_vert, options),
+                      ],
+                    ),
+                  ),
+                if (show && p.error == null)
+                  Center(
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (live && p.widget.loadChannels != null)
+                          button(
+                            'Previous channel',
+                            Icons.skip_previous,
+                            () => p.zapChannel(-1),
+                          ),
+                        if (!live && p.previousEpisode != null)
+                          button(
+                            'Previous episode',
+                            Icons.skip_previous,
+                            () => p.switchEpisode(p.previousEpisode!),
+                          ),
+                        if (!live)
+                          button(
+                            'Rewind ${p.seekSeconds} seconds',
+                            Icons.fast_rewind,
+                            () => jump(-1),
+                          ),
+                        button(
+                          p.playing ? 'Pause' : 'Play',
+                          p.playing
+                              ? Icons.pause_circle_filled
+                              : Icons.play_circle_fill,
+                          p.togglePlayback,
+                        ),
+                        if (!live)
+                          button(
+                            'Forward ${p.seekSeconds} seconds',
+                            Icons.fast_forward,
+                            () => jump(1),
+                          ),
+                        if (!live && p.nextEpisode != null)
+                          button(
+                            'Next episode',
+                            Icons.skip_next,
+                            p.playNextEpisode,
+                          ),
+                        if (live && p.widget.loadChannels != null)
+                          button(
+                            'Next channel',
+                            Icons.skip_next,
+                            () => p.zapChannel(1),
+                          ),
+                      ],
+                    ),
+                  ),
+                if (show)
+                  // Bound the slider's height so it cannot expand over the transport controls.
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: live && layout.dual ? 68 : 56,
+                    child: Row(
+                      children: [
+                        if (live) ...[
+                          if (p.widget.provider != null)
+                            button(
+                              'Channels',
+                              Icons.list,
+                              () => channels(false),
+                            ),
+                          if (p.widget.provider != null)
+                            button(
+                              'TV Guide',
+                              Icons.calendar_month,
+                              () => channels(true),
+                            ),
+                          button(
+                            'Closed captions',
+                            Icons.closed_caption,
+                            p.liveCaptionMenu,
+                          ),
+                          if (p.widget.provider != null &&
+                              (p.liveChannel ?? p.widget.item) != null)
+                            MyListButton(
+                              provider: p.widget.provider!,
+                              item: (p.liveChannel ?? p.widget.item)!,
+                              compact: true,
+                            ),
+                          const Spacer(),
+                        ] else ...[
+                          const SizedBox(width: 10),
+                          Text(
+                            p.time(
+                              scrub == null
+                                  ? p.position
+                                  : Duration(milliseconds: scrub!.round()),
+                            ),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                            ),
+                          ),
                           Expanded(
-                            child: Text(
-                              p.source.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(color: Colors.white),
-                            ),
-                          ),
-                          if (live && recorder != null)
-                            IconButton(
-                              tooltip: recorder.recording
-                                  ? 'Stop recording'
-                                  : 'Record',
-                              color: Colors.redAccent,
-                              icon: Icon(
-                                recorder.recording
-                                    ? Icons.stop_circle
-                                    : Icons.fiber_manual_record,
-                              ),
-                              onPressed: recorder.busy
+                            child: Slider(
+                              value:
+                                  (scrub ??
+                                          p.position.inMilliseconds.toDouble())
+                                      .clamp(0, end > 0 ? end : 1),
+                              max: end > 0 ? end : 1,
+                              onChanged: end <= 0 || p.recordingLocksPlayback
                                   ? null
-                                  : () {
-                                      schedule();
-                                      p.toggleFileRecording();
+                                  : (v) {
+                                      hide?.cancel();
+                                      setState(() => scrub = v);
                                     },
-                            )
-                          else if (recorder?.recording == true)
-                            const Icon(
-                              Icons.fiber_manual_record,
-                              color: Colors.red,
+                              onChangeEnd: (v) {
+                                p.seek(Duration(milliseconds: v.round()));
+                                setState(() => scrub = null);
+                                schedule();
+                              },
                             ),
-                          if (pip)
-                            button(
-                              'Picture in picture',
-                              Icons.picture_in_picture,
-                              enterPip,
-                            ),
-                          button('More', Icons.more_vert, options),
-                        ],
-                      ),
-                    ),
-                  if (show && p.error == null)
-                    Center(
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          if (live && p.widget.loadChannels != null)
-                            button(
-                              'Previous channel',
-                              Icons.skip_previous,
-                              () => p.zapChannel(-1),
-                            ),
-                          if (!live && p.previousEpisode != null)
-                            button(
-                              'Previous episode',
-                              Icons.skip_previous,
-                              () => p.switchEpisode(p.previousEpisode!),
-                            ),
-                          if (!live)
-                            button(
-                              'Rewind ${p.seekSeconds} seconds',
-                              Icons.fast_rewind,
-                              () => jump(-1),
-                            ),
-                          button(
-                            p.playing ? 'Pause' : 'Play',
-                            p.playing
-                                ? Icons.pause_circle_filled
-                                : Icons.play_circle_fill,
-                            p.togglePlayback,
                           ),
-                          if (!live)
-                            button(
-                              'Forward ${p.seekSeconds} seconds',
-                              Icons.fast_forward,
-                              () => jump(1),
+                          Text(
+                            p.time(p.duration),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
                             ),
-                          if (!live && p.nextEpisode != null)
-                            button(
-                              'Next episode',
-                              Icons.skip_next,
-                              p.playNextEpisode,
-                            ),
-                          if (live && p.widget.loadChannels != null)
-                            button(
-                              'Next channel',
-                              Icons.skip_next,
-                              () => p.zapChannel(1),
-                            ),
-                        ],
-                      ),
-                    ),
-                  if (show)
-                    // Bound the slider's height so it cannot expand over the transport controls.
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      height: 56,
-                      child: Row(
-                        children: [
-                          if (live) ...[
-                            if (p.widget.provider != null)
-                              button(
-                                'Channels',
-                                Icons.list,
-                                () => channels(false),
-                              ),
-                            if (p.widget.provider != null)
-                              button(
-                                'TV Guide',
-                                Icons.calendar_month,
-                                () => channels(true),
-                              ),
-                            button(
-                              'Closed captions',
-                              Icons.closed_caption,
-                              p.liveCaptionMenu,
-                            ),
-                            if (p.widget.provider != null &&
-                                (p.liveChannel ?? p.widget.item) != null)
-                              MyListButton(
-                                provider: p.widget.provider!,
-                                item: (p.liveChannel ?? p.widget.item)!,
-                                compact: true,
-                              ),
-                            const Spacer(),
-                          ] else ...[
-                            const SizedBox(width: 10),
-                            Text(
-                              p.time(
-                                scrub == null
-                                    ? p.position
-                                    : Duration(milliseconds: scrub!.round()),
-                              ),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12,
-                              ),
-                            ),
-                            Expanded(
-                              child: Slider(
-                                value:
-                                    (scrub ??
-                                            p.position.inMilliseconds
-                                                .toDouble())
-                                        .clamp(0, end > 0 ? end : 1),
-                                max: end > 0 ? end : 1,
-                                onChanged: end <= 0 || p.recordingLocksPlayback
-                                    ? null
-                                    : (v) {
-                                        hide?.cancel();
-                                        setState(() => scrub = v);
-                                      },
-                                onChangeEnd: (v) {
-                                  p.seek(Duration(milliseconds: v.round()));
-                                  setState(() => scrub = null);
-                                  schedule();
-                                },
-                              ),
-                            ),
-                            Text(
-                              p.time(p.duration),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
-                          button(
-                            'Fullscreen',
-                            p.fullscreen
-                                ? Icons.fullscreen_exit
-                                : Icons.fullscreen,
-                            p.toggleFullscreen,
                           ),
                         ],
-                      ),
-                    ),
-                  if (p.error != null)
-                    Center(
-                      child: SingleChildScrollView(
-                        child: Column(
-                          children: [
-                            Text(
-                              p.error!,
-                              style: const TextStyle(color: Colors.white),
-                            ),
-                            p.recoveryChoices(),
-                          ],
+                        button(
+                          'Fullscreen',
+                          (workspace ? theater : p.fullscreen)
+                              ? Icons.fullscreen_exit
+                              : Icons.fullscreen,
+                          workspace
+                              ? () => setState(() => theater = !theater)
+                              : p.toggleFullscreen,
                         ),
+                      ],
+                    ),
+                  ),
+                if (p.error != null)
+                  Center(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        children: [
+                          Text(
+                            p.error!,
+                            style: const TextStyle(color: Colors.white),
+                          ),
+                          p.recoveryChoices(),
+                        ],
                       ),
                     ),
-                  if (next != null)
-                    Align(
-                      alignment: Alignment.bottomRight,
-                      child: SingleChildScrollView(
-                        child: NextEpisodeCountdown(
-                          key: ValueKey(next.id),
-                          episode: next,
-                          artwork:
-                              p.widget.seriesArtwork ?? p.widget.item?.artwork,
-                          countdown: p.showAutoNext,
-                          paused:
-                              p.buffering ||
-                              p.advancingEpisode ||
-                              (!p.playing && !p.episodeCompleted),
-                          onPlay: () => p.restartSeries
-                              ? p.switchEpisode(next, fromBeginning: true)
-                              : p.playNextEpisode(),
-                          onCancel: p.cancelAutoNext,
-                        ),
+                  ),
+                if (next != null)
+                  Align(
+                    alignment: Alignment.bottomRight,
+                    child: SingleChildScrollView(
+                      child: NextEpisodeCountdown(
+                        key: ValueKey(next.id),
+                        episode: next,
+                        artwork:
+                            p.widget.seriesArtwork ?? p.widget.item?.artwork,
+                        countdown: p.showAutoNext,
+                        paused:
+                            p.buffering ||
+                            p.advancingEpisode ||
+                            (!p.playing && !p.episodeCompleted),
+                        onPlay: () => p.restartSeries
+                            ? p.switchEpisode(next, fromBeginning: true)
+                            : p.playNextEpisode(),
+                        onCancel: p.cancelAutoNext,
                       ),
                     ),
-                ],
-              ),
+                  ),
+              ],
             ),
-          ],
+          ),
+        ],
+      ),
+    );
+    // Keep the video at the same element path across rotation, PiP and fullscreen.
+    return Scaffold(
+      backgroundColor: split ? context.skin.background : Colors.black,
+      resizeToAvoidBottomInset: split ? false : null,
+      body: SafeArea(
+        top: split,
+        bottom: split,
+        left: split,
+        right: split,
+        child: LayoutBuilder(
+          builder: (context, b) {
+            final side =
+                split &&
+                b.maxWidth >= MobileLayout.expandedWidth &&
+                b.maxWidth > b.maxHeight;
+            final panel = side ? (b.maxWidth * .48).clamp(324.0, 650.0) : 0.0;
+            final limit = (b.maxHeight * (side ? .73 : .44)).clamp(
+              212.0,
+              double.infinity,
+            );
+            final height = split
+                ? ((b.maxWidth - panel) * 9 / 16).clamp(212.0, limit)
+                : b.maxHeight;
+            final info = side
+                ? (b.maxHeight - height).clamp(0.0, b.maxHeight)
+                : layout.text.scale(16) * 2.9 + 32;
+            return Stack(
+              children: [
+                Positioned(
+                  left: panel,
+                  right: 0,
+                  top: 0,
+                  height: height,
+                  child: ColoredBox(color: Colors.black, child: surface),
+                ),
+                if (browser != null)
+                  Positioned(
+                    left: 0,
+                    top: side || !split ? 0 : height + info,
+                    width: side ? panel : b.maxWidth,
+                    bottom: split
+                        ? layout.keyboard.bottom.clamp(
+                            0.0,
+                            side ? b.maxHeight * .6 : b.maxHeight * .18,
+                          )
+                        : 0,
+                    child: Offstage(
+                      offstage: !split,
+                      child: TickerMode(enabled: split, child: browser!),
+                    ),
+                  ),
+                if (split)
+                  Positioned(
+                    left: panel,
+                    top: height,
+                    right: 0,
+                    height: info,
+                    child: nowPlaying(item),
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );

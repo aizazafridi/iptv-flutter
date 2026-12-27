@@ -70,7 +70,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byTooltip('More'), findsOneWidget);
-      expect(find.byTooltip('Picture in picture').hitTestable(), findsOneWidget);
+      expect(
+        find.byTooltip('Picture in picture').hitTestable(),
+        findsOneWidget,
+      );
       if (live) {
         for (final action in ['Record', 'TV Guide']) {
           expect(find.byTooltip(action).hitTestable(), findsOneWidget);
@@ -103,6 +106,28 @@ void main() {
       await tester.tapAt(const Offset(30, 180));
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(640, 320);
+      await tester.pumpAndSettle();
+      for (final size in const [
+        Size(800, 1280),
+        Size(1280, 800),
+        Size(600, 960),
+        Size(1366, 1024),
+      ]) {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        if (live) {
+          expect(find.byType(MobileLive), findsOneWidget);
+          await tester.tap(find.byTooltip('Fullscreen'));
+          await tester.pumpAndSettle();
+          expect(find.byType(MobileLive), findsNothing);
+          await tester.tap(find.byTooltip('Fullscreen'));
+          await tester.pumpAndSettle();
+        } else {
+          checkTimeline();
+        }
+        expect(tester.takeException(), isNull, reason: '$size');
+      }
       tester.view.physicalSize = const Size(640, 320);
       await tester.pumpAndSettle();
       expect(engine.surfaces, 1);

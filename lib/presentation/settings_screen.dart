@@ -1,3 +1,4 @@
+import '../cloud/sync_config.dart';
 import 'theme_picker.dart';
 import '../application/theme_preferences.dart';
 import 'stremora_theme.dart';
@@ -30,6 +31,7 @@ import 'recordings_library_screen.dart';
 import 'settings_controls.dart';
 import 'settings_navigation.dart';
 
+import 'mobile/mobile_layout.dart';
 part 'mobile/mobile_settings.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -113,8 +115,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   List<SettingsCategory> categories(BuildContext context) => [
     for (final category in SettingsCategory.values)
       if (switch (category) {
-        SettingsCategory.cloud =>
-          Theme.of(context).platform == TargetPlatform.android,
+        SettingsCategory.cloud => supportsDriveSync(Theme.of(context).platform),
         SettingsCategory.appearance => session.activeProfile != null,
         SettingsCategory.parental ||
         SettingsCategory.recordings ||

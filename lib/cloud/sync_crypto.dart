@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:isolate';
 import 'dart:math';
+import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 import 'sync_config.dart';
 
@@ -35,6 +36,54 @@ class SyncCrypto {
     return SecretKey(bytes);
   });
   static const aad = 'Streamora:sync:1:AES-256-GCM:PBKDF2-SHA256:600000';
+  // Binary media uses the existing key derivation with distinct authenticated
+  // context for every recording and offset. Avoid base64 expansion of video.
+  Future<Uint8List> sealPart(String context, Uint8List bytes) async {
+    final key = await (await _key(salt)).extractBytes();
+    final header = base64Decode(salt);
+    return Isolate.run(() async {
+      final box = await AesGcm.with256bits().encrypt(
+        bytes,
+        secretKey: SecretKey(key),
+        aad: utf8.encode('Stremora:recording:1:$context'),
+      );
+      return (BytesBuilder(copy: false)
+            ..add(header)
+            ..add(box.concatenation()))
+          .takeBytes();
+    });
+  }
+
+  Future<Uint8List> openPart(String context, Uint8List sealed) async {
+    if (sealed.length < 44 || sealed.length > maxBytes) {
+      throw const FormatException();
+    }
+    final partSalt = base64Encode(sealed.sublist(0, 16));
+    if (!_keys.containsKey(partSalt) && _keys.length >= 100) {
+      throw const FormatException();
+    }
+    final key = await (await _key(partSalt)).extractBytes();
+    try {
+      return await Isolate.run(() async {
+        final box = SecretBox.fromConcatenation(
+          Uint8List.sublistView(sealed, 16),
+          nonceLength: 12,
+          macLength: 16,
+        );
+        final plain = await AesGcm.with256bits().decrypt(
+          box,
+          secretKey: SecretKey(key),
+          aad: utf8.encode('Stremora:recording:1:$context'),
+        );
+        return Uint8List.fromList(plain);
+      });
+    } catch (_) {
+      throw const SyncException(
+        'A recording part could not be verified. Restore stopped.',
+      );
+    }
+  }
+
   Future<String> encrypt(Map<String, dynamic> document) async {
     final key = await _key(salt);
     final encrypted = await _encryptInWorker(

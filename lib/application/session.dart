@@ -46,17 +46,27 @@ class Session extends ChangeNotifier {
 
   Future<void> reloadSyncedData(Set<String> keys) async {
     if (_disposed) return;
+    var replaced = false;
     if (keys.contains('iptv_profiles')) {
       profiles = await store.loadProfiles() ?? [];
-      activeProfile =
-          profiles.where((p) => p.id == activeProfile?.id).firstOrNull ??
-          activeProfile;
+      final current = activeProfile;
+      if (current != null) {
+        final restored = profiles.where((p) => p.id == current.id).firstOrNull;
+        // A provider and its history are bound to the original profile.
+        // Never attach another profile's progress by matching display names.
+        replaced =
+            restored == null ||
+            !mapEquals(current.config.toJson(), restored.config.toJson());
+        if (!replaced) activeProfile = restored;
+      }
     }
     if (keys.contains('show_profile_selection')) {
       showProfileSelectionOnStartup =
           await store.storage.read(key: 'show_profile_selection') != 'false';
     }
+    if (replaced && !_disposed) await signOut();
     await registry.refreshSyncedHistory(keys);
+    if (_disposed) return;
     final active = provider;
     final id = activeProfile?.id;
     if (active != null && id != null) {

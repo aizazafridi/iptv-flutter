@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'sync_config.dart';
+import 'google_desktop.dart';
 
 class DeviceAuthorization {
   final String deviceCode, userCode, verificationUrl;
@@ -26,6 +27,7 @@ class GoogleTvAuth {
   http.Client client;
   final FlutterSecureStorage storage;
   final String clientId, clientSecret;
+  final GoogleDesktop? desktopClient;
   final DateTime Function() now;
   final Future<void> Function(Duration) sleep;
   static const tokenKey = 'cloud_sync_tokens_v1';
@@ -36,6 +38,7 @@ class GoogleTvAuth {
   GoogleTvAuth(
     this.client,
     this.storage, {
+    this.desktopClient,
     this.clientId = GoogleTvConfig.clientId,
     this.clientSecret = GoogleTvConfig.clientSecret,
     DateTime Function()? now,
@@ -247,6 +250,7 @@ class GoogleTvAuth {
         'account': data['account'] ?? _tokens?['account'],
         'email': data['email'] ?? _tokens?['email'],
         'mobile': data['mobile'] == true,
+        'desktop': data['desktop'] ?? _tokens?['desktop'] ?? false,
         'access_token': data['access_token'],
         'refresh_token': data['refresh_token'] ?? _tokens?['refresh_token'],
         'expires': now()
@@ -321,6 +325,33 @@ class GoogleTvAuth {
     }
   }
 
+  Future<void> authorizeDesktop(
+    Future<void> cancel, {
+    Future<bool> Function(Uri)? open,
+    void Function(Uri?)? onBrowserLink,
+  }) async {
+    final generation = _generation;
+    final config = desktopClient ?? await GoogleDesktop.load();
+    final fields = await config.signIn(
+      cancel: cancel,
+      open: open,
+      onBrowserLink: onBrowserLink,
+    );
+    final data = await _post('/token', fields);
+    if (data['access_token'] is! String ||
+        data['refresh_token'] is! String ||
+        (data['refresh_token'] as String).isEmpty ||
+        !(data['scope'] as String? ?? '')
+            .split(' ')
+            .contains(GoogleTvConfig.scope)) {
+      throw const SyncException(
+        'Google did not grant offline Drive access. Check the Desktop OAuth client and consent, then reconnect.',
+      );
+    }
+    final identity = await _identity(data['access_token']);
+    await _save({...data, ...identity, 'desktop': true}, generation);
+  }
+
   Future<void> authorizeMobile({bool interactive = true}) async {
     final generation = _generation;
     String? token;
@@ -356,10 +387,14 @@ class GoogleTvAuth {
       return _tokens!['access_token'];
     }
     final generation = _generation;
+    final tokens = _tokens!;
+    final desktop = tokens['desktop'] == true
+        ? desktopClient ?? await GoogleDesktop.load()
+        : null;
     final data = await _post('/token', {
-      'client_id': clientId,
-      'client_secret': clientSecret,
-      'refresh_token': _tokens!['refresh_token'] as String,
+      'client_id': desktop?.id ?? clientId,
+      'client_secret': desktop?.secret ?? clientSecret,
+      'refresh_token': tokens['refresh_token'] as String,
       'grant_type': 'refresh_token',
     });
     if (generation != _generation) {

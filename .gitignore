@@ -50,3 +50,7 @@ app.*.map.json
 .tooling/
 
 config.dev.json
+
+# Local OAuth client downloads
+client_secret*.json
+stremora-google-desktop.json

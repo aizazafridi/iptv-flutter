@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math';
 import 'dart:isolate';
 import 'drive_journal.dart';
+import 'recording_sync.dart';
+import '../data/video_recordings.dart';
 import 'sync_categories.dart';
 import 'dart:convert';
 import 'package:flutter/widgets.dart';
@@ -40,6 +42,7 @@ class CloudSync extends ChangeNotifier with WidgetsBindingObserver {
       pending = SyncDocument();
   Map<String, Object?> baseline = {};
   final Map<String, String> seen = {};
+  final _recordingsSeen = <String>{};
   final deferred = <String>{};
   String? _cursor;
   String device = syncId();
@@ -71,6 +74,16 @@ class CloudSync extends ChangeNotifier with WidgetsBindingObserver {
       );
       await auth.load();
       final raw = await storage.read(key: stateKey);
+      if (!connected && raw != null) {
+        final state = await decodeState(raw);
+        if (state['account'] == null && state['ready'] == false) {
+          selection = SyncSelection(
+            (state['categories'] as List)
+                .map((s) => SyncCategory.values.byName(s))
+                .toSet(),
+          );
+        }
+      }
       if (connected && raw != null) {
         final state = await decodeState(raw);
         if (state['ready'] == true &&
@@ -83,6 +96,9 @@ class CloudSync extends ChangeNotifier with WidgetsBindingObserver {
           (state['categories'] as List)
               .map((v) => SyncCategory.values.byName(v))
               .toSet(),
+        );
+        _recordingsSeen.addAll(
+          (state['recordingsSeen'] as List? ?? []).cast<String>(),
         );
         document = SyncDocument.fromJson(state['document']);
         remote = SyncDocument.fromJson(state['remote']);
@@ -139,6 +155,7 @@ class CloudSync extends ChangeNotifier with WidgetsBindingObserver {
       'baseline': baseline,
       'seen': seen,
       'deferred': deferred.toList(),
+      'recordingsSeen': _recordingsSeen.toList(),
       'cursor': _cursor,
       'device': device,
       'pendingId': pendingId,
@@ -278,7 +295,7 @@ class CloudSync extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  Future<void> newConnection() async {
+  Future<void> newConnection({bool preserveSelection = false}) async {
     // Deliberately start a new namespace on every sign-in. A cancelled setup or
     // an account switch cannot upload the previous account's queue/cache.
     document = SyncDocument();
@@ -289,7 +306,8 @@ class CloudSync extends ChangeNotifier with WidgetsBindingObserver {
     deferred.clear();
     _cursor = null;
     device = syncId();
-    selection = SyncSelection();
+    _recordingsSeen.clear();
+    if (!preserveSelection) selection = SyncSelection();
     _dirty = false;
     _serverRetryUntil = null;
     _failures = 0;
@@ -410,7 +428,11 @@ class CloudSync extends ChangeNotifier with WidgetsBindingObserver {
     } else {
       selection.enabled.remove(category);
     }
-    status = ready ? 'Connected' : 'Finish connection';
+    status = !connected
+        ? 'Not connected'
+        : ready
+        ? 'Connected'
+        : 'Finish connection';
     await _persist();
     notifyListeners();
     if (ready && selection.enabled.isNotEmpty) {
@@ -555,6 +577,7 @@ class CloudSync extends ChangeNotifier with WidgetsBindingObserver {
           !_refreshSelection &&
           pendingChanges == 0 &&
           hasCloud) {
+        await _syncRecordings(choice);
         await _success();
         return;
       }
@@ -649,6 +672,11 @@ class CloudSync extends ChangeNotifier with WidgetsBindingObserver {
         _lastUpload = DateTime.now();
       }
       _refreshSelection = false;
+      if (selection.enabled.contains(SyncCategory.recordings)) {
+        // Commit settings before starting a potentially long media transfer.
+        await _persist();
+        await _syncRecordings(choice);
+      }
       await _success();
     } catch (e) {
       _failed(e);
@@ -657,6 +685,26 @@ class CloudSync extends ChangeNotifier with WidgetsBindingObserver {
       notifyListeners();
       if (_dirty) _changed('iptv_profiles', force: true);
     }
+  }
+
+  Future<void> _syncRecordings(RestoreChoice? choice) async {
+    if (!selection.enabled.contains(SyncCategory.recordings)) return;
+    final snapshot = await local.read(fresh: false);
+    final transfer = RecordingSync(drive, crypto!, _recordingsSeen, _check, (
+      label,
+    ) {
+      if (status == label) return;
+      status = label;
+      notifyListeners();
+    });
+    for (final profile in snapshot['iptv_profiles'] as List? ?? []) {
+      await transfer.run(
+        VideoRecordings.forScope(profile['id']),
+        restore: choice == RestoreChoice.replace,
+        keepLocal: choice == RestoreChoice.keepLocal,
+      );
+    }
+    _check();
   }
 
   Future<void> _success() async {

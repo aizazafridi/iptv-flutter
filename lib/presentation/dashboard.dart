@@ -468,6 +468,20 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
   final railFocus = FocusNode(debugLabel: 'dashboard sidebar');
   final contentFocus = FocusNode(debugLabel: 'dashboard content');
   final liveFocus = FocusNode(debugLabel: 'dashboard Live TV');
+  final historyFocus = FocusNode(debugLabel: 'dashboard Continue Watching');
+
+  KeyEventResult focusHistory() {
+    // Limit Down to the visible rail, even when a catalog is still mounted.
+    final viewport = historyFocus.rect;
+    final cards =
+        historyFocus.traversalDescendants
+            .where((node) => viewport.overlaps(node.rect))
+            .toList()
+          ..sort((a, b) => a.rect.left.compareTo(b.rect.left));
+    if (cards.isNotEmpty) cards.first.requestFocus();
+    return KeyEventResult.handled;
+  }
+
   final onNowFocus = FocusNode(debugLabel: 'dashboard On Now');
   final searchFocus = FocusNode(debugLabel: 'dashboard Search');
   final notificationFocus = FocusNode(debugLabel: 'dashboard Notifications');
@@ -678,6 +692,7 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
       node.dispose();
     }
     liveFocus.dispose();
+    historyFocus.dispose();
     onNowFocus.dispose();
     searchFocus.dispose();
     notificationFocus.dispose();
@@ -1097,6 +1112,9 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
               liveFocus.requestFocus();
               return KeyEventResult.handled;
             }
+            if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+              return focusHistory();
+            }
             if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
               searchFocus.requestFocus();
               return KeyEventResult.handled;
@@ -1264,6 +1282,9 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
                       onNowFocus.requestFocus();
                       return KeyEventResult.handled;
                     }
+                    if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+                      return focusHistory();
+                    }
                     if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
                       returnToNavigation();
                       return KeyEventResult.handled;
@@ -1405,6 +1426,12 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
           ],
         );
       }
+      // Keep the entire focus subtree attached to the title when a playback
+      // update moves it to the front while another route is on top.
+      Key entryKey(WatchEntry e) => ValueKey((e.item.type, e.item.id));
+      final indices = {
+        for (var i = 0; i < entries.length; i++) entryKey(entries[i]): i,
+      };
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1426,6 +1453,7 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
               height: _DashboardTitleCard.rowHeight(context),
               child: ListView.separated(
                 key: const PageStorageKey('dashboard-history'),
+                findItemIndexCallback: (key) => indices[key],
                 scrollCacheExtent: ScrollCacheExtent.pixels(64),
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.all(5),
@@ -1434,6 +1462,7 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
                 itemBuilder: (_, index) {
                   final entry = entries[index];
                   return Focus(
+                    key: entryKey(entry),
                     canRequestFocus: false,
                     onKeyEvent: (_, event) {
                       if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
@@ -1517,7 +1546,11 @@ class _StreamoraDashboardState extends State<StreamoraDashboard>
               livePanel(panelHeight),
               SizedBox(height: 16 * spacing),
             ],
-            continueWatching(),
+            Focus(
+              focusNode: historyFocus,
+              canRequestFocus: false,
+              child: continueWatching(),
+            ),
           ],
         ),
       );

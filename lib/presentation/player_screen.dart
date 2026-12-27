@@ -50,6 +50,7 @@ import '../playback/media_kit_engine.dart';
 
 import '../core/device/device_classifier.dart';
 import 'mobile/mobile_live.dart';
+import 'mobile/mobile_layout.dart';
 part 'mobile/mobile_player.dart';
 
 class PlayerScreen extends StatefulWidget {

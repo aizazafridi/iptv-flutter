@@ -5,6 +5,19 @@ import 'package:iptv_flutter/core/device/device_classifier.dart';
 import 'package:iptv_flutter/presentation/mobile/mobile_layout.dart';
 
 void main() {
+  test('logical breakpoints and short windows', () {
+    for (final entry in {
+      const Size(599, 900): TouchWidth.compact,
+      const Size(600, 900): TouchWidth.medium,
+      const Size(839, 900): TouchWidth.medium,
+      const Size(840, 900): TouchWidth.expanded,
+      const Size(1199, 900): TouchWidth.expanded,
+      const Size(1200, 900): TouchWidth.large,
+      const Size(844, 390): TouchWidth.compact,
+    }.entries) {
+      expect(MobileLayout.classify(entry.key), entry.value);
+    }
+  });
   testWidgets('Startup resolves Android TV capability once per session', (
     tester,
   ) async {

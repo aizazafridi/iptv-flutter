@@ -1,6 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+import 'package:flutter/painting.dart'
+    show ImageProvider, MemoryImage, FileImage;
+import '../playback/ffmpeg_video_capture.dart';
 import 'dart:ui' as ui;
 import 'package:ffmpeg_kit_flutter_new_https/ffmpeg_kit.dart';
 import 'package:ffmpeg_kit_flutter_new_https/ffprobe_kit.dart';
@@ -9,10 +13,11 @@ import 'package:media_kit_video/media_kit_video.dart';
 import '../domain/models.dart';
 import 'artwork_repository.dart';
 import 'video_recordings.dart';
+import 'recording_vault.dart';
 import 'tmdb_artwork_service.dart';
 
 class RecordingPreview {
-  final File? image;
+  final ImageProvider? image;
   final Map<String, String> info;
   final bool missing, logo;
   const RecordingPreview({
@@ -44,14 +49,16 @@ class RecordingPreviews {
   Future<RecordingPreview> _read(VideoRecording row) async {
     if (closed) return const RecordingPreview();
     final media = await store.file(row.id);
-    final thumb = File('${media.path}.jpg');
-    final metadata = File('${media.path}.preview.json');
+    final thumb = File('${media.path}.jpg.enc');
+    final metadata = File('${media.path}.preview.json.enc');
     final info = <String, String>{};
     final available = await media.exists() && await media.length() > 0;
     if (await metadata.exists()) {
       try {
         info.addAll(
-          Map<String, String>.from(jsonDecode(await metadata.readAsString())),
+          Map<String, String>.from(
+            jsonDecode(utf8.decode(await RecordingVault.readSmall(metadata))),
+          ),
         );
       } catch (_) {}
     }
@@ -62,10 +69,15 @@ class RecordingPreviews {
         retry &&
         (!await thumb.exists() || info.isEmpty)) {
       try {
-        if (Platform.isAndroid || Platform.isIOS || Platform.isMacOS) {
-          await _probe(media, thumb, row, info);
-        } else {
-          await _desktop(media, thumb, row, info);
+        final stream = await RecordingStream.serve(media, row.bytes);
+        try {
+          if (Platform.isAndroid || Platform.isIOS || Platform.isMacOS) {
+            await _probe(stream.uri, thumb, row, info);
+          } else {
+            await _desktop(stream.uri, thumb, row, info);
+          }
+        } finally {
+          await stream.close();
         }
       } catch (_) {
         // A damaged frame or unavailable decoder must not block playback.
@@ -79,8 +91,11 @@ class RecordingPreviews {
               .toString();
         }
         try {
-          await metadata.writeAsString(jsonEncode(cached));
-        } on FileSystemException {
+          await RecordingVault.saveSmall(
+            metadata,
+            utf8.encode(jsonEncode(cached)),
+          );
+        } catch (_) {
           // Read-only storage can still supply a playable file.
         }
       }
@@ -91,7 +106,16 @@ class RecordingPreviews {
       }
     }
     if (await thumb.exists() && await thumb.length() > 0) {
-      return RecordingPreview(image: thumb, info: info, missing: !available);
+      try {
+        return RecordingPreview(
+          image: MemoryImage(await RecordingVault.readSmall(thumb)),
+          info: info,
+          missing: !available,
+        );
+      } catch (_) {
+        // A damaged cache entry can be regenerated on the next visit.
+        if (await thumb.exists()) await thumb.delete();
+      }
     }
     final live = row.item.type == ContentType.live;
     final backdrop = live
@@ -125,7 +149,7 @@ class RecordingPreviews {
             }
           }
           return RecordingPreview(
-            image: file,
+            image: FileImage(file),
             info: info,
             missing: !available,
             logo: live,
@@ -137,14 +161,14 @@ class RecordingPreviews {
   }
 
   Future<void> _probe(
-    File media,
+    Uri media,
     File thumb,
     VideoRecording row,
     Map<String, String> info,
   ) async {
     if (info.isEmpty) {
       final probe = (await FFprobeKit.getMediaInformation(
-        media.path,
+        media.toString(),
       )).getMediaInformation();
       for (final stream in probe?.getStreams() ?? []) {
         final type = stream.getType();
@@ -164,45 +188,54 @@ class RecordingPreviews {
     }
     if (closed || await thumb.exists()) return;
     final ms = int.tryParse(info['ms'] ?? '') ?? row.durationMs;
-    final temp = File('${thumb.path}.tmp.jpg');
     for (final fraction in [.3, .65, 0.0]) {
       if (closed) break;
-      final session = await FFmpegKit.executeWithArguments([
-        '-nostdin',
-        '-loglevel',
-        'error',
-        '-y',
-        '-ss',
-        (ms * fraction / 1000).toStringAsFixed(3),
-        '-threads',
-        '1',
-        '-i',
-        media.path,
-        '-an',
-        '-frames:v',
-        '1',
-        '-vf',
-        'scale=480:-2',
-        '-q:v',
-        '4',
-        temp.path,
-      ]);
-      if ((await session.getReturnCode())?.isValueSuccess() == true &&
-          await temp.exists() &&
-          await temp.length() > 0 &&
-          (fraction == 0 || !await _dark(temp))) {
-        await temp.rename(thumb.path);
-        return;
+      final capture = await RecordingCapture.open(thumb);
+      var keep = false;
+      try {
+        final session = await FFmpegKit.executeWithArguments([
+          '-nostdin',
+          '-loglevel',
+          'error',
+          '-y',
+          '-ss',
+          (ms * fraction / 1000).toStringAsFixed(3),
+          '-threads',
+          '1',
+          '-i',
+          media.toString(),
+          '-an',
+          '-frames:v',
+          '1',
+          '-vf',
+          'scale=480:-2',
+          '-q:v',
+          '4',
+          '-c:v',
+          'mjpeg',
+          '-f',
+          'image2pipe',
+          '-method',
+          'POST',
+          capture.uri.toString(),
+        ]);
+        if ((await session.getReturnCode())?.isValueSuccess() == true &&
+            capture.received) {
+          await capture.finish(minimumBytes: 1);
+          keep =
+              fraction == 0 ||
+              !await _dark(await RecordingVault.readSmall(thumb));
+          if (keep) return;
+        }
+      } finally {
+        await capture.close();
+        if (!keep && await thumb.exists()) await thumb.delete();
       }
     }
-    if (await temp.exists()) await temp.delete();
   }
 
-  Future<bool> _dark(File image) async {
-    final codec = await ui.instantiateImageCodec(
-      await image.readAsBytes(),
-      targetWidth: 24,
-    );
+  Future<bool> _dark(Uint8List image) async {
+    final codec = await ui.instantiateImageCodec(image, targetWidth: 24);
     try {
       final frame = await codec.getNextFrame();
       try {
@@ -226,7 +259,7 @@ class RecordingPreviews {
   }
 
   Future<void> _desktop(
-    File media,
+    Uri media,
     File thumb,
     VideoRecording row,
     Map<String, String> info,
@@ -235,7 +268,7 @@ class RecordingPreviews {
     try {
       final controller = VideoController(player);
       await player
-          .open(Media(media.uri.toString()), play: false)
+          .open(Media(media.toString()), play: false)
           .timeout(const Duration(seconds: 8));
       await controller.waitUntilFirstFrameRendered.timeout(
         const Duration(seconds: 4),
@@ -265,8 +298,10 @@ class RecordingPreviews {
             .screenshot(format: 'image/jpeg')
             .timeout(const Duration(seconds: 3));
         if (bytes == null || bytes.isEmpty) continue;
-        await thumb.writeAsBytes(bytes);
-        if (!await _dark(thumb)) break;
+        if (fraction == .65 || !await _dark(bytes)) {
+          await RecordingVault.saveSmall(thumb, bytes);
+          break;
+        }
       }
     } finally {
       await player.dispose();

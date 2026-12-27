@@ -11,6 +11,7 @@ enum SyncCategory {
   history('Watch history and Continue Watching'),
   settings('Application settings'),
   sports('Sports and reminders'),
+  recordings('Recordings'),
   credentials('Encrypted IPTV credentials');
 
   final String label;
@@ -38,7 +39,8 @@ class SyncSelection {
   SyncSelection([Set<SyncCategory>? categories])
     : enabled =
           categories ??
-          ({...SyncCategory.values}..remove(SyncCategory.credentials));
+          ({...SyncCategory.values}
+            ..removeAll({SyncCategory.credentials, SyncCategory.recordings}));
   bool includes(String key) => enabled.contains(SyncCategory.forRecord(key));
   SyncDocument filter(SyncDocument source) => SyncDocument({
     for (final e in source.records.entries)

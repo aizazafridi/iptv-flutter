@@ -14,6 +14,114 @@ import 'package:iptv_flutter/presentation/home_screen.dart';
 import 'tv_guide_screen_test.dart' show GuideProvider;
 
 void main() {
+  testWidgets('Remote can reach history after an episode moves to the front', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    FlutterSecureStorage.setMockInitialValues({});
+    final provider = GuideProvider();
+    final history = WatchHistory.forProvider(provider);
+    const series = ContentItem(
+      id: 'show',
+      name: 'Returning show',
+      type: ContentType.series,
+    );
+    const movie = ContentItem(
+      id: 'film',
+      name: 'Recent film',
+      type: ContentType.movies,
+    );
+    Future<void> save(ContentItem item, int minute) async {
+      await history.save(
+        WatchEntry(
+          item,
+          item == series
+              ? const Episode(
+                  id: 'ep',
+                  title: 'Pilot',
+                  season: 1,
+                  number: 1,
+                  extension: 'mp4',
+                )
+              : null,
+          Duration(minutes: minute),
+          const Duration(minutes: 50),
+          DateTime(2026, 1, 1, 0, minute),
+        ),
+      );
+    }
+
+    await save(series, 3);
+    await save(movie, 4);
+    final session = Session(ProviderRegistry(), const CredentialStore())
+      ..provider = provider
+      ..account = const Account('demo', 'Active', null)
+      ..loading = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomeScreen(session: session, appearance: AppAppearance()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> press(LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+
+    bool focused(ContentItem item) =>
+        Focus.of(tester.element(find.text(item.name))).hasFocus;
+    await tester.tap(find.text('Series'));
+    await tester.pumpAndSettle();
+    await save(series, 5);
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await press(LogicalKeyboardKey.arrowRight);
+    await press(LogicalKeyboardKey.arrowDown);
+    expect(
+      focused(series),
+      isTrue,
+      reason: FocusManager.instance.primaryFocus.toString(),
+    );
+    await press(LogicalKeyboardKey.arrowRight);
+    expect(focused(movie), isTrue);
+    // Simulate returning from a player route after a history reorder.
+    final navigator = tester.state<NavigatorState>(
+      find.byType(Navigator).first,
+    );
+    navigator.push(
+      MaterialPageRoute<void>(builder: (_) => const Scaffold(body: SizedBox())),
+    );
+    await tester.pumpAndSettle();
+    await save(movie, 6);
+    await tester.pumpAndSettle();
+    navigator.pop();
+    await tester.pumpAndSettle();
+    expect(focused(movie), isTrue);
+    await press(LogicalKeyboardKey.arrowUp);
+    await press(LogicalKeyboardKey.arrowDown);
+    expect(focused(movie), isTrue);
+    await press(LogicalKeyboardKey.arrowRight);
+    expect(focused(series), isTrue);
+    navigator.push(
+      MaterialPageRoute<void>(builder: (_) => const Scaffold(body: SizedBox())),
+    );
+    await tester.pumpAndSettle();
+    await save(series, 7);
+    await tester.pumpAndSettle();
+    navigator.pop();
+    await tester.pumpAndSettle();
+    expect(focused(series), isTrue);
+    await press(LogicalKeyboardKey.arrowUp);
+    await press(LogicalKeyboardKey.arrowRight);
+    await press(LogicalKeyboardKey.arrowDown);
+    expect(focused(series), isTrue);
+    await tester.pumpWidget(const SizedBox());
+    session.dispose();
+  });
   testWidgets('Back from Music Videos reuses Home without recreating Movies', (
     tester,
   ) async {

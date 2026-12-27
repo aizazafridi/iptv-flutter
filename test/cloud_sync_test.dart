@@ -15,6 +15,10 @@ import 'package:iptv_flutter/cloud/sync_categories.dart';
 import 'package:iptv_flutter/cloud/sync_config.dart';
 import 'package:iptv_flutter/cloud/sync_crypto.dart';
 import 'package:iptv_flutter/cloud/sync_document.dart';
+import 'package:iptv_flutter/application/provider_registry.dart';
+import 'package:iptv_flutter/application/session.dart';
+import 'package:iptv_flutter/application/watch_history.dart';
+import 'package:iptv_flutter/data/credential_store.dart';
 
 const storage = FlutterSecureStorage();
 const password = 'a long sync passphrase';
@@ -54,6 +58,7 @@ Map<String, dynamic> progress(int ms, String time) => {
 
 class DriveFixture {
   final files = <String, Map<String, dynamic>>{};
+  final binary = <String, List<int>>{};
   final bodies = <String, String>{};
   bool offline = false, interrupt = false;
   int downloads = 0;
@@ -80,18 +85,28 @@ class DriveFixture {
       );
     }
     if (req.method == 'POST') {
-      final lines = req.body.split('\r\n');
+      final raw = latin1.decode(req.bodyBytes);
+      final lines = raw.split('\r\n');
       final metadata = jsonDecode(lines[3]);
       expect(metadata['parents'], ['appDataFolder']);
       final name = metadata['name'] as String;
       if (interrupt && name.contains('manifest')) return http.Response('', 503);
       final id = 'f${files.length}';
-      bodies[id] = lines[7];
+      if (metadata['mimeType'] == 'application/octet-stream') {
+        binary[id] = latin1.encode(
+          raw.substring(
+            lines.take(7).join('\r\n').length + 2,
+            raw.lastIndexOf('\r\n--'),
+          ),
+        );
+      } else {
+        bodies[id] = lines[7];
+      }
       files[id] = {
         'name': name,
         'id': id,
         'version': '1',
-        'size': lines[7].length.toString(),
+        'size': (binary[id]?.length ?? lines[7].length).toString(),
       };
       return http.Response(jsonEncode({'id': id, 'version': '1'}), 200);
     }
@@ -100,6 +115,8 @@ class DriveFixture {
       return http.Response(jsonEncode({'files': files.values.toList()}), 200);
     }
     downloads++;
+    final part = binary[req.url.pathSegments.last];
+    if (part != null) return http.Response.bytes(part, 200);
     return http.Response(bodies[req.url.pathSegments.last]!, 200);
   });
 }
@@ -128,6 +145,59 @@ Future<CloudSync> device(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  test(
+    'Drive restore refreshes matching sessions and exits replaced profiles',
+    () async {
+      final drive = DriveFixture();
+      final crypto = SyncCrypto(password);
+      final desktop = await device(drive, {
+        'iptv_profiles': jsonEncode([profile('windows')]),
+        'resume_positions:windows': jsonEncode([
+          progress(5000, '2026-01-02T00:00:00Z'),
+        ]),
+      }, crypto: crypto);
+      desktop.selection.enabled.add(SyncCategory.credentials);
+      await desktop.choose(RestoreChoice.merge);
+      expect(desktop.error, isNull);
+      await desktop.setAutomatic(false);
+      for (final id in ['phone', 'windows']) {
+        final phone = await device(drive, {
+          'iptv_profiles': jsonEncode([profile(id)]),
+          'resume_positions:$id': '[]',
+        }, crypto: crypto);
+        phone.selection.enabled.add(SyncCategory.credentials);
+        final session = Session(ProviderRegistry(), const CredentialStore());
+        addTearDown(session.dispose);
+        await session.initialize();
+        final current = session.profiles.single;
+        session.activeProfile = current;
+        final provider = session.provider = session.registry.create(
+          current.config,
+        );
+        final history = WatchHistory.forProvider(provider);
+        expect(await history.entries(), isEmpty);
+        phone.onApplied = () =>
+            session.reloadSyncedData(phone.local.changedKeys);
+        await phone.preparePreview();
+        await phone.choose(RestoreChoice.replace);
+        expect(phone.error, isNull);
+        if (id == 'phone') {
+          expect(session.activeProfile, isNull);
+          expect(session.provider, isNull);
+          expect(await history.entries(), isEmpty);
+          session.provider = session.registry.create(
+            session.profiles.single.config,
+          );
+        } else {
+          expect(session.provider, same(provider));
+        }
+        final restored = WatchHistory.forProvider(session.provider!);
+        expect(restored.scope, 'windows');
+        expect((await restored.entries()).single.position.inMilliseconds, 5000);
+        await phone.setAutomatic(false);
+      }
+    },
+  );
   testWidgets('TV displays QR and remote cancel stops polling', (tester) async {
     var count = 0;
     final client = MockClient((request) async {

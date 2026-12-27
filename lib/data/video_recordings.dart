@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'package:crypto/crypto.dart';
+import 'recording_vault.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import '../domain/models.dart';
@@ -41,7 +43,7 @@ class VideoRecording {
       name: data['name'],
       type: ContentType.values.byName(data['type']),
       categoryId: data['categoryId'],
-      artwork: Uri.tryParse(data['artwork'] ?? ''),
+      artwork: data['artwork'] == null ? null : Uri.tryParse(data['artwork']),
     ),
   );
 }
@@ -61,6 +63,8 @@ class VideoRecordings extends ChangeNotifier {
   Future<void>? _loading;
   Future<void> _writes = Future.value();
   final Set<String> active = {};
+  final _pendingEncryption = <String>{};
+  int get pendingEncryption => _pendingEncryption.length;
   Future<Directory> directory() async {
     final root = rootOverride ?? await getApplicationSupportDirectory();
     final encoded = base64Url.encode(utf8.encode(scope)).replaceAll('=', '');
@@ -70,25 +74,101 @@ class VideoRecordings extends ChangeNotifier {
   }
 
   Future<File?> libraryFile() async =>
-      File.fromUri((await directory()).uri.resolve('library.json'));
+      File.fromUri((await directory()).uri.resolve('library.json.enc'));
 
   Future<File> file(String id) async {
     if (!RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(id)) {
       throw const FormatException('Invalid recording ID');
     }
-    return File('${(await directory()).path}${Platform.pathSeparator}$id.mkv');
+    return File(
+      '${(await directory()).path}${Platform.pathSeparator}$id.mkv.enc',
+    );
   }
 
-  Future<void> load() => _loading ??= () async {
-    final index = File(
-      '${(await directory()).path}${Platform.pathSeparator}index.json',
+  Future<void> load() => _loading ??= _load().catchError((Object error) {
+    _loading = null;
+    throw error;
+  });
+
+  Future<void> _load() async {
+    final dir = await directory();
+    final index = await RecordingVault.migrateDocument(
+      File.fromUri(dir.uri.resolve('index.json')),
+    );
+    await RecordingVault.migrateDocument(
+      File.fromUri(dir.uri.resolve('library.json')),
     );
     if (await index.exists()) {
-      entries = (jsonDecode(await index.readAsString()) as List)
-          .map((row) => VideoRecording.fromJson(Map<String, dynamic>.from(row)))
-          .toList();
+      entries =
+          (jsonDecode(utf8.decode(await RecordingVault.readSmall(index)))
+                  as List)
+              .map(
+                (row) =>
+                    VideoRecording.fromJson(Map<String, dynamic>.from(row)),
+              )
+              .toList();
+      for (final row in entries) {
+        try {
+          await _migrate(row);
+        } catch (_) {
+          // One damaged or oversized legacy file must not block the others.
+          _pendingEncryption.add(row.id);
+        }
+      }
     }
-  }();
+  }
+
+  // Keep the original until the closed, authenticated copy has been read
+  // back in full. A restart between rename and delete is safe.
+  Future<void> _migrate(VideoRecording row) async {
+    final target = await file(row.id);
+    final old = File(target.path.substring(0, target.path.length - 4));
+    if (!await old.exists()) {
+      await _removePreview(old);
+      return;
+    }
+    if (await old.length() != row.bytes) {
+      throw const FormatException('Incomplete legacy recording');
+    }
+    final vault = await RecordingVault.open(
+      target,
+      create: !await target.exists(),
+    );
+    final temp = File('${target.path}.migrating');
+    try {
+      final exists = await target.exists();
+      if (!exists) await vault.write(temp, old.openRead());
+      final original = await sha256.bind(old.openRead()).single;
+      final copy = await sha256
+          .bind(vault.read(exists ? target : temp, row.bytes))
+          .single;
+      if (original != copy) {
+        throw const FormatException('Recording verification failed');
+      }
+      if (!exists) await temp.rename(target.path);
+      await old.delete();
+      await _removePreview(old);
+    } finally {
+      if (await temp.exists()) await temp.delete();
+    }
+  }
+
+  static Future<void> migrateLibraries() async {
+    final base = await getApplicationSupportDirectory();
+    final root = Directory.fromUri(base.uri.resolve('recordings/'));
+    if (!await root.exists()) return;
+    await for (final dir in root.list(followLinks: false)) {
+      if (dir is! Directory) continue;
+      try {
+        final name = dir.uri.pathSegments.where((s) => s.isNotEmpty).last;
+        final scope = utf8.decode(base64Url.decode(base64Url.normalize(name)));
+        await forScope(scope).load();
+      } catch (_) {
+        // Preserve the original and retry when this library is opened.
+      }
+    }
+  }
+
   Future<T> _queue<T>(Future<T> Function() operation) {
     final next = _writes.then((_) => operation());
     _writes = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
@@ -97,13 +177,11 @@ class VideoRecordings extends ChangeNotifier {
 
   Future<void> _save(List<VideoRecording> rows) async {
     final dir = await directory();
-    final index = File('${dir.path}${Platform.pathSeparator}index.json');
-    final temp = File('${index.path}.tmp');
-    await temp.writeAsString(
-      jsonEncode(rows.map((row) => row.toJson()).toList()),
-      flush: true,
+    final index = File.fromUri(dir.uri.resolve('index.json.enc'));
+    await RecordingVault.saveSmall(
+      index,
+      utf8.encode(jsonEncode(rows.map((row) => row.toJson()).toList())),
     );
-    await temp.rename(index.path);
     entries = rows;
     notifyListeners();
   }
@@ -124,12 +202,17 @@ class VideoRecordings extends ChangeNotifier {
   ) => _queue(() async {
     await load();
     final media = await file(id);
-    final bytes = await media.exists() ? await media.length() : 0;
+    final encoded = await media.exists() ? await media.length() : 0;
+    final bytes = encoded > RecordingVault.overhead
+        ? RecordingVault.plainLength(encoded)
+        : 0;
     if (bytes < 1024) {
       throw const FileSystemException(
         'The stream did not produce a playable recording.',
       );
     }
+    final vault = await RecordingVault.open(media);
+    await vault.read(media, bytes, start: bytes - 1).drain<void>();
     await _save([
       VideoRecording(
         id: id,
@@ -148,8 +231,39 @@ class VideoRecordings extends ChangeNotifier {
     if (await media.exists()) await media.delete();
     active.remove(id);
   });
+
+  /// Only expose a completed download after verification. Use the same queue
+  /// as recording completion and deletion so parallel captures are retained.
+  Future<void> importVerified(VideoRecording row, File temporary) =>
+      _queue(() async {
+        await load();
+        final target = await file(row.id);
+        if (active.contains(row.id) ||
+            entries.any((e) => e.id == row.id) ||
+            await target.exists()) {
+          throw const FileSystemException('Recording already exists');
+        }
+        if (RecordingVault.plainLength(await temporary.length()) != row.bytes) {
+          throw const FormatException();
+        }
+        await temporary.rename(target.path);
+        try {
+          await _save(
+            [row, ...entries]..sort((a, b) => b.created.compareTo(a.created)),
+          );
+        } catch (_) {
+          await target.delete();
+          rethrow;
+        }
+      });
   Future<void> _removePreview(File media) async {
-    for (final suffix in ['.jpg', '.preview.json']) {
+    for (final suffix in [
+      '.jpg',
+      '.jpg.tmp.jpg',
+      '.preview.json',
+      '.jpg.enc',
+      '.preview.json.enc',
+    ]) {
       try {
         final file = File(media.path + suffix);
         if (await file.exists()) await file.delete();
@@ -159,12 +273,22 @@ class VideoRecordings extends ChangeNotifier {
     }
   }
 
+  Future<void> _deleteMedia(String id) async {
+    final media = await file(id);
+    if (_pendingEncryption.contains(id)) {
+      final old = File(media.path.substring(0, media.path.length - 4));
+      if (await old.exists()) await old.delete();
+      await _removePreview(old);
+      _pendingEncryption.remove(id);
+    }
+    if (await media.exists()) await media.delete();
+    await _removePreview(media);
+  }
+
   Future<void> delete(VideoRecording entry) => _queue(() async {
     await load();
-    final media = await file(entry.id);
-    if (await media.exists()) await media.delete();
+    await _deleteMedia(entry.id);
     await _save(entries.where((row) => row.id != entry.id).toList());
-    await _removePreview(media);
   });
   Future<void> deleteAll() => _queue(() async {
     await load();
@@ -173,11 +297,9 @@ class VideoRecordings extends ChangeNotifier {
     }
     final remaining = List<VideoRecording>.of(entries);
     for (final row in List<VideoRecording>.of(entries)) {
-      final media = await file(row.id);
-      if (await media.exists()) await media.delete();
+      await _deleteMedia(row.id);
       remaining.remove(row);
       await _save(List.of(remaining));
-      await _removePreview(media);
     }
   });
 }

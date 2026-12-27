@@ -330,7 +330,12 @@ class _FeedState extends State<_Feed> {
         SizedBox(
           height: entries == null
               ? width * (compactChannels ? 1 : 1.5) + l.caption
-              : width * 9 / 16 + l.caption + l.text.scale(13) * 1.5 + 4,
+              : width * 9 / 16 +
+                    l.caption +
+                    (l.expanded
+                        ? l.text.scale(12) * 2.6
+                        : l.text.scale(13) * 1.5) +
+                    4,
           child: ListView.separated(
             key: PageStorageKey((type, title)),
             padding: EdgeInsets.symmetric(horizontal: l.pad),

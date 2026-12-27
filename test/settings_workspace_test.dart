@@ -150,7 +150,7 @@ void main() {
     'Windows uses supported categories and selections are cancelable',
     (t) async {
       await show(t, const Size(1280, 720), platform: TargetPlatform.windows);
-      expect(find.text('Cloud Sync'), findsNothing);
+      expect(find.text('Cloud Sync'), findsOneWidget);
       await t.tap(find.text('Themes & Appearance'));
       await t.pumpAndSettle();
       await t.tap(find.text('Color'));

@@ -196,12 +196,40 @@ void main() {
           expect(tester.takeException(), isNull, reason: '$size');
         }
       }
-      tester.view.physicalSize = const Size(390, 844);
-      await tester.pumpAndSettle();
+      for (final size in const [
+        Size(360, 800),
+        Size(390, 844),
+        Size(844, 390),
+        Size(600, 960),
+        Size(800, 1280),
+        Size(1280, 800),
+        Size(1024, 1366),
+        Size(1366, 1024),
+        Size(480, 790),
+        Size(900, 740),
+      ]) {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        expect(
+          find.byType(NavigationBar),
+          size.shortestSide < 600 ? findsOneWidget : findsNothing,
+        );
+        expect(find.byType(MobileHero), findsOneWidget);
+        expect(tester.takeException(), isNull, reason: '$size');
+      }
       await tester.tap(find.text('Details'));
       await tester.pumpAndSettle();
       expect(find.byType(NavigationBar), findsNothing);
       expect(find.byType(MobileHero), findsOneWidget);
+      for (final size in const [
+        Size(1366, 1024),
+        Size(800, 1280),
+        Size(390, 844),
+      ]) {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: '$size');
+      }
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       await tester.tap(find.text('More'));
@@ -232,6 +260,16 @@ void main() {
       await tester.enterText(find.byType(TextField), 'test title');
       await tester.pump(const Duration(milliseconds: 550));
       await tester.pumpAndSettle();
+      for (final size in const [
+        Size(1280, 800),
+        Size(600, 960),
+        Size(360, 800),
+      ]) {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        expect(find.text('test title'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
       await tester.tap(find.byTooltip('Clear search'));
       await tester.pumpAndSettle();
       expect(find.text('test title'), findsNothing);

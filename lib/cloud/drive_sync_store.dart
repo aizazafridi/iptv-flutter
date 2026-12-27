@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'google_tv_auth.dart';
@@ -24,6 +25,22 @@ class DriveSyncStore {
     String? body,
     String? contentType,
     int limit = SyncCrypto.maxBytes,
+  }) async => utf8.decode(
+    await _bytes(
+      method,
+      uri,
+      body: body == null ? null : utf8.encode(body),
+      contentType: contentType,
+      limit: limit,
+    ),
+  );
+
+  Future<Uint8List> _bytes(
+    String method,
+    Uri uri, {
+    List<int>? body,
+    String? contentType,
+    int limit = SyncCrypto.maxBytes,
   }) async {
     try {
       for (var attempt = 0; attempt < 2; attempt++) {
@@ -31,11 +48,11 @@ class DriveSyncStore {
         final request = http.Request(method, uri)
           ..headers['Authorization'] = 'Bearer $token';
         if (contentType != null) request.headers['Content-Type'] = contentType;
-        if (body != null) request.body = body;
+        if (body != null) request.bodyBytes = body;
         final response = await client
             .send(request)
             .timeout(const Duration(seconds: 30));
-        final bytes = <int>[];
+        final bytes = BytesBuilder(copy: false);
         await for (final chunk in response.stream.timeout(
           const Duration(seconds: 30),
         )) {
@@ -44,7 +61,7 @@ class DriveSyncStore {
               'A cloud file exceeds the safe download limit.',
             );
           }
-          bytes.addAll(chunk);
+          bytes.add(chunk);
         }
         if (response.statusCode == 401 && attempt == 0) continue;
         if (response.statusCode == 401) {
@@ -57,7 +74,7 @@ class DriveSyncStore {
             response.statusCode >= 500 ||
             (response.statusCode == 403 &&
                 utf8
-                    .decode(bytes, allowMalformed: true)
+                    .decode(bytes.toBytes(), allowMalformed: true)
                     .toLowerCase()
                     .contains('ratelimitexceeded'))) {
           throw SyncException(
@@ -84,7 +101,7 @@ class DriveSyncStore {
             'Google Drive could not complete the request. Local data is unchanged.',
           );
         }
-        return utf8.decode(bytes);
+        return bytes.takeBytes();
       }
       throw const SyncException('Reconnect Google Drive.', reconnect: true);
     } on SyncException {
@@ -132,7 +149,10 @@ class DriveSyncStore {
     return result['newStartPageToken'] as String;
   }
 
-  Future<List<DriveSyncFile>> list() async {
+  Future<List<DriveSyncFile>> list({String prefix = 'streamora_sync_'}) async {
+    if (!RegExp(r'^[a-z0-9_]+$').hasMatch(prefix)) {
+      throw const FormatException();
+    }
     final result = <DriveSyncFile>[];
     String? page;
     final pages = <String>{};
@@ -141,7 +161,7 @@ class DriveSyncStore {
         'GET',
         Uri.https('www.googleapis.com', '/drive/v3/files', {
           'spaces': 'appDataFolder',
-          'q': "trashed = false and name contains 'streamora_sync_'",
+          'q': "trashed = false and name contains '$prefix'",
           'fields':
               'incompleteSearch,nextPageToken,files(id,name,version,size)',
           'pageSize': '1000',
@@ -156,6 +176,7 @@ class DriveSyncStore {
         );
       }
       for (final row in data['files'] as List) {
+        if (!(row['name'] as String).startsWith(prefix)) continue;
         final size = int.tryParse('${row['size']}') ?? -1;
         if (size < 0 || size > SyncCrypto.maxBytes) {
           throw const SyncException(
@@ -189,25 +210,55 @@ class DriveSyncStore {
     String encrypted,
     Map<String, String> versions,
   ) async {
+    return uploadFile(
+      'streamora_sync_$batchId.json',
+      utf8.encode(encrypted),
+      versions,
+      json: true,
+    );
+  }
+
+  Future<Uint8List> downloadPart(String id) {
+    if (!RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(id)) {
+      throw const FormatException();
+    }
+    return _bytes(
+      'GET',
+      Uri.https('www.googleapis.com', '/drive/v3/files/$id', {'alt': 'media'}),
+    );
+  }
+
+  Future<String> uploadFile(
+    String name,
+    List<int> bytes,
+    Map<String, String> versions, {
+    bool json = false,
+  }) async {
+    final mime = json ? 'application/json' : 'application/octet-stream';
     final boundary = 'streamora_${syncId()}';
     final metadata = jsonEncode({
-      'name': 'streamora_sync_$batchId.json',
+      'name': name,
       'parents': ['appDataFolder'],
-      'mimeType': 'application/json',
+      'mimeType': mime,
     });
-    final body =
-        '--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$metadata\r\n'
-        '--$boundary\r\nContent-Type: application/json\r\n\r\n$encrypted\r\n--$boundary--\r\n';
-    final raw = await request(
+    final body = BytesBuilder(copy: false)
+      ..add(
+        utf8.encode(
+          '--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$metadata\r\n--$boundary\r\nContent-Type: $mime\r\n\r\n',
+        ),
+      )
+      ..add(bytes)
+      ..add(utf8.encode('\r\n--$boundary--\r\n'));
+    final raw = await _bytes(
       'POST',
       Uri.https('www.googleapis.com', '/upload/drive/v3/files', {
         'uploadType': 'multipart',
         'fields': 'id,version',
       }),
-      body: body,
+      body: body.takeBytes(),
       contentType: 'multipart/related; boundary=$boundary',
     );
-    final result = jsonDecode(raw);
+    final result = jsonDecode(utf8.decode(raw));
     final id = result['id'] as String;
     if (result['version'] != null) versions[id] = result['version'].toString();
     return id;

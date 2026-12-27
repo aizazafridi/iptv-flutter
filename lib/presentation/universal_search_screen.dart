@@ -18,6 +18,7 @@ import 'lite_media_list.dart';
 import 'media_horizontal_rail.dart';
 import 'series_catalog_screen.dart';
 
+import 'mobile/mobile_layout.dart';
 part 'mobile/mobile_search.dart';
 
 class UniversalSearchScreen extends StatefulWidget {

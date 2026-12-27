@@ -4,7 +4,7 @@ import '../domain/models.dart';
 import '../playback/playback_engine.dart';
 import '../playback/subtitle_customization.dart';
 
-/// Channel-discovered text captions; never synthesizes a track for an unsupported channel.
+/// Channel-discovered captions; never synthesizes a track for an unsupported channel.
 class LiveCaptions extends ChangeNotifier {
   final PlaybackEngine engine;
   final SubtitlePreferences preferences;
@@ -16,6 +16,7 @@ class LiveCaptions extends ChangeNotifier {
   });
   List<SubtitleOption> tracks = [];
   String selected = 'no';
+  String _resolved = 'no';
   bool _closed = false, _ready = false, _live = false;
   int _generation = 0, _choiceVersion = 0;
   Map<String, dynamic> _choice = const {'mode': 'off'};
@@ -45,6 +46,9 @@ class LiveCaptions extends ChangeNotifier {
       ![
         'dvd_subtitle',
         'dvb_subtitle',
+        'dvbsub',
+        'dvb_teletext',
+        'libzvbi_teletextdec',
         'hdmv_pgs_subtitle',
         'xsub',
       ].contains(track.codec?.toLowerCase()) &&
@@ -56,7 +60,7 @@ class LiveCaptions extends ChangeNotifier {
     _live = live;
     _ready = false;
     tracks = [];
-    selected = 'no';
+    selected = _resolved = 'no';
     if (!_closed) notifyListeners();
     await _lane;
     if (!_closed && live) {
@@ -87,7 +91,23 @@ class LiveCaptions extends ChangeNotifier {
 
   void updateTracks(List<SubtitleOption> value) {
     if (!_live || _closed) return;
-    tracks = value.where(supported).toList();
+    final native = engine;
+    final dvb =
+        native is NativeLiveSubtitles &&
+        (native as NativeLiveSubtitles).supportsDvbSubtitles;
+    tracks = value
+        .where(
+          (t) =>
+              supported(t) ||
+              dvb &&
+                  t.id != 'no' &&
+                  t.id != 'auto' &&
+                  const {
+                    'dvb_subtitle',
+                    'dvbsub',
+                  }.contains(t.codec?.toLowerCase()),
+        )
+        .toList();
     notifyListeners();
     if (_ready) _apply().catchError((Object _) {});
   }
@@ -111,10 +131,18 @@ class LiveCaptions extends ChangeNotifier {
     final operation = _lane.then((_) async {
       if (_closed || !_ready || generation != _generation) return;
       final id = target();
-      if (!force && selected == id) return;
-      await engine.selectSubtitle(id);
+
+      // Pick an actual track when the menu combines native and extracted
+      // captions. mpv's auto selector cannot see services inside the relay.
+      final resolved = id == 'auto' && engine is NativeLiveSubtitles
+          ? (tracks.where((t) => t.id == 'ts:CC1').firstOrNull ?? tracks.first)
+                .id
+          : id;
+      if (!force && selected == id && _resolved == resolved) return;
+      await engine.selectSubtitle(resolved);
       if (_closed || generation != _generation) return;
       selected = id;
+      _resolved = resolved;
       notifyListeners();
     });
     _lane = operation.catchError((Object _) {});

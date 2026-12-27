@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'dart:convert';
+import 'package:iptv_flutter/data/recording_vault.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -31,17 +33,19 @@ void main() {
       for (final n in [1, 2]) {
         final id = await store.reserve();
         final file = await store.file(id);
-        await file.writeAsBytes(List.filled(n * 1024, n));
+        final vault = await RecordingVault.open(file, create: true);
+        await vault.write(file, Stream.value(List.filled(n * 1024, n)));
         await store.finish(
           id,
           item,
           'Series name S2 E4 - Pilot',
           Duration(seconds: n * 10),
         );
-        await File(
-          '${file.path}.preview.json',
-        ).writeAsString('{"Video codec":"h264","ms":"10000"}');
-        await File('${file.path}.jpg').writeAsBytes([1, 2]);
+        await RecordingVault.saveSmall(
+          File('${file.path}.preview.json.enc'),
+          utf8.encode('{"Video codec":"h264","ms":"10000"}'),
+        );
+        await RecordingVault.saveSmall(File('${file.path}.jpg.enc'), [1, 2]);
       }
       final a = store.entries.last, b = store.entries.first;
       final lib = RecordingLibrary(store);
@@ -80,9 +84,13 @@ void main() {
       final file = await store.file(b.id);
       await store.delete(a);
       await lib.forget(a.id);
-      expect(await preview.image!.exists(), isFalse);
+      expect((preview.image as MemoryImage).bytes, [1, 2]);
+      expect(
+        await File('${(await store.file(a.id)).path}.jpg.enc').exists(),
+        isFalse,
+      );
       expect(await file.exists(), isTrue);
-      expect(await File('${file.path}.jpg').exists(), isTrue);
+      expect(await File('${file.path}.jpg.enc').exists(), isTrue);
       await file.delete();
       expect((await cache.load(b)).missing, isTrue);
       expect(store.entries.single.id, b.id);

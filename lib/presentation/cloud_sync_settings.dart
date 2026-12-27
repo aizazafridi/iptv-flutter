@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:qr_flutter/qr_flutter.dart';
 import '../cloud/cloud_sync.dart';
 import '../cloud/google_tv_auth.dart';
@@ -203,6 +204,33 @@ class _CloudSyncSettingsState extends State<CloudSyncSettings> {
   final sync = CloudSync.instance;
   String? message;
   bool working = false;
+  Completer<void>? desktopCancel;
+  Uri? browserLink;
+  Future<void> copySignInLink() async {
+    final link = browserLink;
+    if (link == null) return;
+    await Clipboard.setData(ClipboardData(text: link.toString()));
+    if (!mounted || browserLink != link) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Link copied. Paste it into a private browser window on this PC. Keep Stremora open and do not share the link.',
+        ),
+      ),
+    );
+  }
+
+  void cancelSignIn() {
+    final cancel = desktopCancel;
+    if (cancel != null && !cancel.isCompleted) cancel.complete();
+  }
+
+  @override
+  void dispose() {
+    cancelSignIn();
+    super.dispose();
+  }
+
   Future<void> run(Future<void> Function() fn) async {
     if (working) return;
     setState(() {
@@ -248,10 +276,25 @@ class _CloudSyncSettingsState extends State<CloudSyncSettings> {
       throw const SyncException('Cannot read secure storage. Retry.');
     }
     if (sync.connected) return;
-    await sync.newConnection();
-    final tv = await sync.auth.isTV();
     if (!mounted) return;
-    if (tv) {
+    final desktop = Theme.of(context).platform == TargetPlatform.windows;
+    await sync.newConnection(preserveSelection: true);
+    if (!mounted) return;
+    if (desktop) {
+      final cancellation = Completer<void>();
+      setState(() => desktopCancel = cancellation);
+      try {
+        await sync.auth.authorizeDesktop(
+          cancellation.future,
+          onBrowserLink: (link) {
+            if (mounted) setState(() => browserLink = link);
+          },
+        );
+      } finally {
+        desktopCancel = null;
+      }
+    } else if (await sync.auth.isTV()) {
+      if (!mounted) return;
       if (await Navigator.push<bool>(
             context,
             MaterialPageRoute(
@@ -329,7 +372,7 @@ class _CloudSyncSettingsState extends State<CloudSyncSettings> {
       choice == RestoreChoice.replace
       ? confirm(
           'Restore from Google Drive?',
-          'Replace selected local data with the Drive copy (${sync.profileCount} profiles). A local recovery snapshot will be saved. Reopen your profile to refresh its catalog.',
+          'Replace selected local data with the Drive copy (${sync.profileCount} profiles). Recordings are added without deleting local videos. The recovery snapshot excludes videos. Reopen your profile to refresh its catalog.',
         )
       : confirm(
           'Replace cloud data?',
@@ -344,11 +387,16 @@ class _CloudSyncSettingsState extends State<CloudSyncSettings> {
   }
 
   Future<void> manage() async {
+    await sync.initialize();
+    if (!sync.initialized) {
+      throw const SyncException('Cannot load sync settings.');
+    }
+    if (!mounted) return;
     await Navigator.push(
       context,
       MaterialPageRoute<void>(
         builder: (c) => Scaffold(
-          appBar: AppBar(title: const Text('Manage Sync Data')),
+          appBar: AppBar(title: const Text('What to sync')),
           body: SafeArea(
             child: ListenableBuilder(
               listenable: sync,
@@ -362,7 +410,11 @@ class _CloudSyncSettingsState extends State<CloudSyncSettings> {
                     SwitchListTile(
                       autofocus: category == SyncCategory.profiles,
                       title: Text(category.label),
-                      subtitle: category == SyncCategory.credentials
+                      subtitle: category == SyncCategory.recordings
+                          ? const Text(
+                              'Completed Live TV, movie and series videos for matching profiles. Uses Drive space, device storage and data. Deleting a local copy does not delete the Drive copy.',
+                            )
+                          : category == SyncCategory.credentials
                           ? const Text(
                               'Includes private URLs, IPTV usernames and passwords. When off, enter them on each new device.',
                             )
@@ -371,6 +423,16 @@ class _CloudSyncSettingsState extends State<CloudSyncSettings> {
                       onChanged: sync.busy
                           ? null
                           : (value) async {
+                              if (category == SyncCategory.recordings &&
+                                  value) {
+                                if (!await confirm(
+                                  'Sync recordings?',
+                                  'Upload completed videos encrypted with your sync passphrase and download videos for matching profiles. Large recordings may use significant bandwidth and storage. Only sync recordings you have permission to copy.',
+                                )) {
+                                  return;
+                                }
+                              }
+                              if (!c.mounted) return;
                               if (category == SyncCategory.credentials &&
                                   value) {
                                 final ok = await showDialog<bool>(
@@ -478,13 +540,29 @@ class _CloudSyncSettingsState extends State<CloudSyncSettings> {
                   ? sync.status
                   : 'Not connected',
             ),
-            if (!sync.connected)
+            if (browserLink != null) ...[
+              SettingsRow(
+                'Copy sign-in link',
+                detail:
+                    'If Google shows error 400, paste this link into an InPrivate or Incognito window on this PC within five minutes.',
+                icon: Icons.copy,
+                onTap: copySignInLink,
+              ),
+              SettingsRow(
+                'Cancel browser sign-in',
+                icon: Icons.close,
+                onTap: cancelSignIn,
+              ),
+            ],
+            if (!sync.connected && desktopCancel != null)
+              const SettingsRow('Waiting for Google sign-in')
+            else if (!sync.connected)
               SettingsRow(
                 'Connect to Google Drive',
                 autofocus: true,
                 icon: Icons.cloud_outlined,
                 detail:
-                    'Sync selected data to your private app folder. IPTV credentials are off by default.',
+                    'Choose what to sync below. Recordings and IPTV credentials are off by default.',
                 onTap: () => run(connect),
               )
             else if (!sync.ready)
@@ -526,34 +604,34 @@ class _CloudSyncSettingsState extends State<CloudSyncSettings> {
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             ),
-          if (sync.connected || sync.hasSnapshot)
-            SettingsGroup('Data and recovery', [
-              if (sync.connected) ...[
-                if (sync.ready) action('Sync Now', Icons.sync, sync.sync),
-                action('Manage Sync Data', Icons.tune, manage),
-                if (sync.ready)
-                  action(
-                    'Restore from Google Drive',
-                    Icons.cloud_download_outlined,
-                    restore,
-                  ),
+          SettingsGroup('Data and recovery', [
+            action('What to sync', Icons.tune, manage),
+            if (sync.connected) ...[
+              if (sync.ready) action('Sync Now', Icons.sync, sync.sync),
+
+              if (sync.ready)
                 action(
-                  'Disconnect Google Account',
-                  Icons.link_off,
-                  disconnect,
-                  interrupt: true,
+                  'Restore from Google Drive',
+                  Icons.cloud_download_outlined,
+                  restore,
                 ),
-              ],
-              if (sync.hasSnapshot)
-                action('Recover local snapshot', Icons.restore, () async {
-                  if (await confirm(
-                    'Recover local snapshot?',
-                    'Replace local data with the pre-restore copy and pause automatic sync.',
-                  )) {
-                    await sync.undo();
-                  }
-                }),
-            ]),
+              action(
+                'Disconnect Google Account',
+                Icons.link_off,
+                disconnect,
+                interrupt: true,
+              ),
+            ],
+            if (sync.hasSnapshot)
+              action('Recover local snapshot', Icons.restore, () async {
+                if (await confirm(
+                  'Recover local snapshot?',
+                  'Replace local data with the pre-restore copy and pause automatic sync.',
+                )) {
+                  await sync.undo();
+                }
+              }),
+          ]),
         ],
       );
     },

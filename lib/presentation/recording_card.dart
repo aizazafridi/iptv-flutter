@@ -154,10 +154,13 @@ class _RecordingCardState extends State<RecordingCard> {
                           fit: StackFit.expand,
                           children: [
                             if (p?.image != null)
-                              Image.file(
-                                p!.image!,
+                              Image(
+                                image: ResizeImage.resizeIfNeeded(
+                                  480,
+                                  null,
+                                  p!.image!,
+                                ),
                                 fit: p.logo ? BoxFit.contain : BoxFit.cover,
-                                cacheWidth: 480,
                                 errorBuilder: (_, _, _) => placeholder,
                               )
                             else

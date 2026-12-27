@@ -2,6 +2,7 @@ import '../core/device/device_classifier.dart';
 import 'stremora_theme.dart';
 import 'dart:async';
 import 'dart:io';
+import '../data/recording_vault.dart';
 import '../data/recording_library.dart';
 import '../data/recording_preview.dart';
 import 'activation_text_field.dart';
@@ -21,6 +22,7 @@ import 'title_access.dart';
 import 'lock_password_dialog.dart';
 import 'widgets.dart';
 
+import 'mobile/mobile_layout.dart';
 part 'mobile/mobile_recordings.dart';
 
 class RecordingsLibraryScreen extends StatefulWidget {
@@ -275,28 +277,27 @@ class _RecordingsLibraryScreenState extends State<RecordingsLibraryScreen> {
     try {
       await withTitleAccess(context, widget.provider, row.item, () async {
         final file = await store.file(row.id);
-        final handle = await file.open();
+        final stream = await RecordingStream.serve(file, row.bytes);
         try {
-          if (await handle.length() == 0) throw const FileSystemException();
-        } finally {
-          await handle.close();
-        }
-        if (!mounted) return;
-        final state = library.state(row.id);
-        final resume = restart || state.watched ? 0 : state.position;
-        final route = SmoothPageRoute<void>(
-          builder: (_) => PlayerScreen(
-            source: PlaybackSource(
-              uri: file.uri,
-              title: state.name ?? row.title,
+          if (!mounted) return;
+          final state = library.state(row.id);
+          final resume = restart || state.watched ? 0 : state.position;
+          final route = SmoothPageRoute<void>(
+            builder: (_) => PlayerScreen(
+              source: PlaybackSource(
+                uri: stream.uri,
+                title: state.name ?? row.title,
+              ),
+              resumeAt: Duration(milliseconds: resume),
+              onRecordingProgress: (position, length, completed) =>
+                  library.progress(row.id, position, length, completed),
             ),
-            resumeAt: Duration(milliseconds: resume),
-            onRecordingProgress: (position, length, completed) =>
-                library.progress(row.id, position, length, completed),
-          ),
-        );
-        await Navigator.of(context).push(route);
-        await route.completed;
+          );
+          await Navigator.of(context).push(route);
+          await route.completed;
+        } finally {
+          await stream.close();
+        }
         if (mounted) setState(() {});
       });
     } catch (_) {
@@ -845,7 +846,19 @@ class _RecordingsLibraryScreenState extends State<RecordingsLibraryScreen> {
           retry: () => setState(() => loading = load()),
           builder: (_) => ListenableBuilder(
             listenable: Listenable.merge([store, locks]),
-            builder: (_, _) => libraryView(),
+            builder: (_, _) => store.pendingEncryption == 0
+                ? libraryView()
+                : Column(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Text(
+                          'Some recordings are still unencrypted (${store.pendingEncryption}). Check free space and restart Stremora to retry.',
+                        ),
+                      ),
+                      Expanded(child: libraryView()),
+                    ],
+                  ),
           ),
         ),
       ),

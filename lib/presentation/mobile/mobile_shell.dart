@@ -181,10 +181,19 @@ class _MobileShellState extends State<StreamoraDashboard>
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final media = MediaQuery.of(context);
+      final viewport = media.copyWith(size: box.biggest);
+      return MediaQuery(data: viewport, child: shell(MobileLayout(viewport)));
+    },
+  );
+
+  Widget shell(MobileLayout layout) {
     final profile = widget.session.activeProfile;
     final radio = RadioPlaybackService.existing;
     final skin = context.skin;
+
     return PopScope(
       canPop: tab == 0,
       onPopInvokedWithResult: (pop, _) {
@@ -217,68 +226,150 @@ class _MobileShellState extends State<StreamoraDashboard>
         ),
         body: SafeArea(
           top: false,
-          bottom: false,
-          child: Column(
+          bottom: layout.rail,
+          child: Row(
             children: [
+              SizedBox(
+                width: layout.rail ? layout.railWidth : 0,
+                child: !layout.rail
+                    ? null
+                    : ColoredBox(
+                        color: skin.sidebar,
+                        child: ListView.builder(
+                          primary: false,
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 12,
+                            horizontal: 6,
+                          ),
+                          itemCount: labels.length,
+                          itemBuilder: (_, i) {
+                            final selected = tab == i;
+                            final icon = Icon(
+                              icons[i],
+                              color: selected ? skin.accent : skin.text,
+                            );
+                            return Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 4),
+                              child: Material(
+                                borderRadius: BorderRadius.circular(
+                                  skin.radius(14),
+                                ),
+                                color: selected
+                                    ? skin.accent.withValues(alpha: .16)
+                                    : Colors.transparent,
+                                child: Semantics(
+                                  selected: selected,
+                                  button: true,
+                                  child: Tooltip(
+                                    message: labels[i],
+                                    child: InkWell(
+                                      onTap: () => select(i),
+                                      borderRadius: BorderRadius.circular(
+                                        skin.radius(14),
+                                      ),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 16,
+                                        ),
+                                        child: layout.dual
+                                            ? Row(
+                                                children: [
+                                                  icon,
+                                                  const SizedBox(width: 10),
+                                                  Expanded(
+                                                    child: Text(
+                                                      labels[i],
+                                                      maxLines: 2,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: TextStyle(
+                                                        fontWeight: selected
+                                                            ? FontWeight.bold
+                                                            : FontWeight.normal,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              )
+                                            : icon,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+              ),
               Expanded(
-                child: IndexedStack(
-                  index: tab,
+                child: Column(
                   children: [
-                    for (int i = 0; i < labels.length; i++)
-                      TickerMode(
-                        enabled: i == tab,
-                        child: loaded.contains(i)
-                            ? page(i)
-                            : const SizedBox.shrink(),
+                    Expanded(
+                      child: IndexedStack(
+                        index: tab,
+                        children: [
+                          for (int i = 0; i < labels.length; i++)
+                            TickerMode(
+                              enabled: i == tab,
+                              child: loaded.contains(i)
+                                  ? page(i)
+                                  : const SizedBox.shrink(),
+                            ),
+                        ],
+                      ),
+                    ),
+                    if (radio != null && !parental.kidsProfile)
+                      ListenableBuilder(
+                        listenable: radio,
+                        builder: (_, _) {
+                          final station = radio.station;
+                          if (!radio.active || station == null) {
+                            return const SizedBox.shrink();
+                          }
+                          return ListTile(
+                            title: Text(
+                              station.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            onTap: () => push(
+                              RadioScreen(
+                                scope: history.scope,
+                                onNavigation: closePage,
+                                onBack: closePage,
+                              ),
+                            ),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  tooltip: radio.playing ? 'Pause' : 'Play',
+                                  onPressed: radio.toggle,
+                                  icon: Icon(
+                                    radio.playing
+                                        ? Icons.pause
+                                        : Icons.play_arrow,
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Stop radio',
+                                  onPressed: radio.stop,
+                                  icon: const Icon(Icons.stop),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
                       ),
                   ],
                 ),
               ),
-              if (radio != null && !parental.kidsProfile)
-                ListenableBuilder(
-                  listenable: radio,
-                  builder: (_, _) {
-                    final station = radio.station;
-                    if (!radio.active || station == null) {
-                      return const SizedBox.shrink();
-                    }
-                    return ListTile(
-                      title: Text(
-                        station.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      onTap: () => push(
-                        RadioScreen(
-                          scope: history.scope,
-                          onNavigation: closePage,
-                          onBack: closePage,
-                        ),
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            tooltip: radio.playing ? 'Pause' : 'Play',
-                            onPressed: radio.toggle,
-                            icon: Icon(
-                              radio.playing ? Icons.pause : Icons.play_arrow,
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Stop radio',
-                            onPressed: radio.stop,
-                            icon: const Icon(Icons.stop),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
             ],
           ),
         ),
-        bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
+        bottomNavigationBar: layout.rail || layout.keyboard.bottom > 0
             ? null
             : NavigationBar(
                 height: 66,
