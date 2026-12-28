@@ -59,8 +59,9 @@ class PersonWikipedia {
         final title = page['title'];
         if (title is! String ||
             page.containsKey('missing') ||
-            page['pageprops']?['disambiguation'] != null)
+            page['pageprops']?['disambiguation'] != null) {
           continue;
+        }
         if (occupation.hasMatch(page['description']?.toString() ?? '') ||
             qualifiers.any((q) => title.toLowerCase().endsWith(' ($q)'))) {
           matches.add(title);

@@ -5,6 +5,24 @@ import 'package:iptv_flutter/core/device/device_classifier.dart';
 import 'package:iptv_flutter/presentation/mobile/mobile_layout.dart';
 
 void main() {
+  testWidgets('iPhone and iPad use touch without the Android TV bridge', (
+    tester,
+  ) async {
+    const channel = MethodChannel('streamora/drive');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    var calls = 0;
+    messenger.setMockMethodCallHandler(channel, (_) async {
+      calls++;
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    expect(await DeviceClassifier.initialize(), Presentation.touch);
+    expect(await DeviceClassifier.tvCapability(), isNull);
+    expect(calls, 0);
+    expect(MobileLayout.classify(const Size(393, 852)), TouchWidth.compact);
+    expect(MobileLayout.classify(const Size(820, 1180)), TouchWidth.medium);
+    expect(MobileLayout.classify(const Size(1180, 820)), TouchWidth.expanded);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   test('logical breakpoints and short windows', () {
     for (final entry in {
       const Size(599, 900): TouchWidth.compact,

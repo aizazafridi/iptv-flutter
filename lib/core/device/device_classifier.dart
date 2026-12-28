@@ -7,7 +7,12 @@ enum Presentation { television, touch, desktop, web }
 class DeviceClassifier {
   static const _platform = MethodChannel('streamora/drive');
   static Future<bool?>? _session;
-  static Future<bool?> tvCapability() => _session ?? _read();
+  static Future<bool?> tvCapability() {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return Future<bool?>.value(null);
+    }
+    return _session ?? _read();
+  }
   static Future<bool?> _read() async {
     try {
       return await _platform.invokeMethod<bool>('isTV');

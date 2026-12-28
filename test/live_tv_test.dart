@@ -17,6 +17,7 @@ class GuideClient extends FixtureClient {
   final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
   @override
   Future<dynamic> request({
+    dynamic Function(dynamic)? transform,
     String? action,
     Map<String, String> params = const {},
   }) async {
@@ -26,7 +27,7 @@ class GuideClient extends FixtureClient {
       'start_timestamp': now + 600,
       'stop_timestamp': now + 3600,
     };
-    return {
+    final response = {
       'epg_listings': [
         if (action == 'get_simple_data_table')
           {
@@ -38,6 +39,7 @@ class GuideClient extends FixtureClient {
         upcoming,
       ],
     };
+    return transform == null ? response : transform(response);
   }
 }
 

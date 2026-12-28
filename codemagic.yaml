@@ -1,0 +1,61 @@
+workflows:
+  streamlane-ios-unsigned:
+    name: Streamlane iOS Unsigned Build
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      flutter: "3.47.6"
+      xcode: "26.4"
+      cocoapods: default
+    scripts:
+      - name: Verify branch and toolchain
+        script: |
+          set -euo pipefail
+          mkdir -p build/ios-logs
+          [ "$CM_BRANCH" = ios-development ] || { echo "Select ios-development"; exit 1; }
+          flutter --version --machine | tee build/ios-logs/flutter.json
+          python3 - <<'PY'
+          import json
+          with open('build/ios-logs/flutter.json') as f:
+              sdk = json.load(f)
+          if sdk['frameworkVersion'] != '3.47.6' or sdk['frameworkRevision'] != '5fc346839b5d0eef006ed8404392afb4dfae428d':
+              raise SystemExit('Expected Flutter 3.47.6 at the project revision')
+          PY
+          xcodebuild -version
+          pod --version
+          flutter doctor -v | tee build/ios-logs/doctor.log
+          plutil -lint ios/Runner/Info.plist ios/Runner/Runner.entitlements
+          ruby -c ios/Podfile
+      - name: Resolve locked Flutter dependencies
+        script: |
+          set -euo pipefail
+          flutter config --enable-swift-package-manager
+          flutter pub get --enforce-lockfile 2>&1 | tee build/ios-logs/pub.log
+      - name: Compile unsigned device release
+        script: |
+          set -euo pipefail
+          flutter build ios --release --no-codesign 2>&1 | tee build/ios-logs/compile.log
+          git diff --exit-code -- pubspec.lock
+      - name: Package and verify Streamlane.ipa
+        script: |
+          set -euo pipefail
+          app="$PWD/build/ios/iphoneos/Runner.app"
+          [ -x "$app/Runner" ] || { echo "Runner executable missing"; exit 1; }
+          test -f "$app/Frameworks/App.framework/App"
+          test -f "$app/Frameworks/Flutter.framework/Flutter"
+          test ! -e "$app/embedded.mobileprovision"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = com.iptv.iptvFlutter
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$app/Info.plist")" = Streamlane
+          xcrun lipo "$app/Runner" -verify_arch arm64
+          stage="$(mktemp -d)"
+          mkdir "$stage/Payload"
+          ditto "$app" "$stage/Payload/Runner.app"
+          (cd "$stage" && zip -qry Streamlane.ipa Payload)
+          unzip -tq "$stage/Streamlane.ipa" | tee build/ios-logs/archive.log
+          mv "$stage/Streamlane.ipa" Streamlane.ipa
+          shasum -a 256 Streamlane.ipa > build/ios-logs/Streamlane.sha256
+    artifacts:
+      - Streamlane.ipa
+      - build/ios-logs/*
+      - /tmp/xcodebuild_logs/*.log
+      - ios/Podfile.lock
