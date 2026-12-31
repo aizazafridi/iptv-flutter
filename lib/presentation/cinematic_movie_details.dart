@@ -1,5 +1,6 @@
 import '../core/device/device_classifier.dart';
 import 'mobile/mobile_details.dart';
+import 'mobile/tablet_media_details.dart';
 import 'stremora_theme.dart';
 import 'cast_wikipedia_dialog.dart';
 import 'artwork_retry.dart';
@@ -90,6 +91,7 @@ class _CinematicMovieDetailsState extends State<CinematicMovieDetails> {
   late final Future<List<ContentItem>> related = loadRelated();
   List<ContentItem> relatedItems = [];
   List<MovieCredit> loadedCast = [];
+  bool loadingCast = true, tabletDetails = false;
   MovieRatings loadedRatings = const MovieRatings();
   Uri? titleLogo, recoveredBackdrop;
   Future<Uri?>? backdropRecovery;
@@ -107,7 +109,10 @@ class _CinematicMovieDetailsState extends State<CinematicMovieDetails> {
     unawaited(loadCast());
     unawaited(loadRatings());
     unawaited(loadLogo());
-    if (info.backdrop == null) {
+  }
+
+  void ensureFallback() {
+    if (info.backdrop == null && backdropRecovery == null) {
       unawaited(
         recoverBackdrop().then((value) {
           if (mounted && value != null) {
@@ -213,8 +218,11 @@ class _CinematicMovieDetailsState extends State<CinematicMovieDetails> {
       usable: (value) => value.isNotEmpty,
       active: () => mounted,
     );
-    if (mounted && people != null && people.isNotEmpty) {
-      setState(() => loadedCast = people);
+    if (mounted) {
+      loadingCast = false;
+      if (people != null || tabletDetails) {
+        setState(() => loadedCast = people ?? const []);
+      }
     }
   }
 
@@ -424,6 +432,34 @@ class _CinematicMovieDetailsState extends State<CinematicMovieDetails> {
             if (info.director.trim().isNotEmpty)
               MovieCredit(info.director, 'Director'),
           ];
+    tabletDetails = usesTabletDetails(context);
+    if (tabletDetails) {
+      return FutureBuilder(
+        future: related,
+        builder: (_, snapshot) => TabletMediaDetailsPage(
+          key: ValueKey(info.item.id),
+          info: info,
+          provider: widget.provider,
+          service: widget.artworkService,
+          logo: titleLogo,
+          people: people,
+          ratings: loadedRatings,
+          related: snapshot.data ?? const [],
+          loadingRelated: snapshot.connectionState != ConnectionState.done,
+          loadingCast:
+              loadingCast &&
+              (widget.castService ?? TmdbCastService.configured).enabled,
+          action: resume ? 'Resume' : 'Play',
+          play: widget.resolving ? null : () => widget.onPlay(false),
+          restart: resume && !widget.resolving
+              ? () => widget.onPlay(true)
+              : null,
+          trailer: info.trailer == null ? null : trailer,
+          more: showMoreInfo,
+        ),
+      );
+    }
+    ensureFallback();
     if (TouchScope.of(context)) {
       return FutureBuilder(
         future: related,

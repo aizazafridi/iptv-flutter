@@ -198,7 +198,8 @@ class _MobileDetailsState extends State<MobileDetails> {
                         for (final person in widget.people)
                           ActionChip(
                             label: Text(person.name),
-                            onPressed: () => showCastWikipedia(context, person),
+                            onPressed: () =>
+                                showCastWikipedia(context, person, phone: true),
                           ),
                       ],
                     ),

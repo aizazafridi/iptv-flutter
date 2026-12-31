@@ -16,6 +16,7 @@ import 'frame_preview.dart';
 class MediaKitEngine
     implements
         PlaybackEngine,
+        ResumePlaybackEngine,
         NativeLiveSubtitles,
         DiagnosticPlaybackEngine,
         QualityPlaybackEngine,
@@ -404,7 +405,10 @@ class MediaKitEngine
   Future<void> addSubtitle(Uri uri) =>
       _player.setSubtitleTrack(SubtitleTrack.uri(uri.toString()));
   @override
-  Future<void> open(PlaybackSource source) async {
+  Future<void> open(PlaybackSource source) => openAt(source, Duration.zero);
+
+  @override
+  Future<void> openAt(PlaybackSource source, Duration position) async {
     await _capture.stop();
     _endRelay();
     final generation = _generation;
@@ -463,7 +467,13 @@ class MediaKitEngine
     try {
       await _player.open(
         _relay == null
-            ? Media(source.uri.toString(), httpHeaders: source.headers)
+            ? Media(
+                source.uri.toString(),
+                httpHeaders: source.headers,
+                start: !source.isLive && position > Duration.zero
+                    ? position
+                    : null,
+              )
             : Media(_relay!.uri.toString()),
       );
     } catch (_) {

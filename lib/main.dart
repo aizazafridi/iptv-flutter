@@ -1,6 +1,7 @@
 import 'cloud/sync_config.dart';
 import 'presentation/mobile/mobile_layout.dart';
 import 'core/device/device_classifier.dart';
+import 'core/device/windows_preview.dart';
 import 'presentation/stremora_theme.dart';
 import 'cloud/cloud_sync.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -42,7 +43,15 @@ Future<void> main() async {
   await BrowsingModeSettings.instance.load();
   final appearance = AppAppearance();
   await appearance.restoreStartup();
-  runApp(StreamlaneApp(initial: appearance, presentation: presentation));
+  final app = StreamlaneApp(initial: appearance, presentation: presentation);
+  runApp(
+    WindowsPreview.enabled
+        ? WindowsPreview.wrap(
+            app,
+            dark: appearance.brightness == Brightness.dark,
+          )
+        : app,
+  );
 }
 
 class StreamlaneApp extends StatefulWidget {
@@ -59,6 +68,7 @@ class StreamlaneApp extends StatefulWidget {
 
 class _StreamlaneAppState extends State<StreamlaneApp> {
   final companionRoutes = CompanionRouteObserver();
+  late final previewNavigator = GlobalKey<NavigatorState>();
   late final appearance = widget.initial ?? AppAppearance();
   late final Session session = Session(
     ProviderRegistry(),
@@ -102,7 +112,21 @@ class _StreamlaneAppState extends State<StreamlaneApp> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: appearance,
     builder: (context, _) {
-      final prefs = appearance.preferences;
+      final preview = WindowsPreview.enabled && WindowsPreview.active(context);
+      final presentation = preview
+          ? WindowsPreview.presentation(context)
+          : widget.presentation;
+      final prefs = preview
+          ? WindowsPreview.palette(context, appearance.preferences)
+          : appearance.preferences;
+      final brightness = preview
+          ? MediaQuery.platformBrightnessOf(context)
+          : appearance.brightness;
+      final background = preview && brightness != appearance.brightness
+          ? AppAppearance.backgrounds[brightness == Brightness.light
+                ? 'Light'
+                : 'Midnight']!
+          : appearance.background;
       final skin = StremoraTheme(
         prefs,
         reduced:
@@ -114,19 +138,21 @@ class _StreamlaneAppState extends State<StreamlaneApp> {
                 .disableAnimations,
       );
       return MaterialApp(
+        navigatorKey: WindowsPreview.enabled ? previewNavigator : null,
+        locale: preview ? WindowsPreview.locale(context) : null,
         themeAnimationDuration: Duration.zero,
         title: 'Streamora',
         navigatorObservers: [companionRoutes],
         builder: (context, child) {
           final media = MediaQuery.of(context);
-          return MediaQuery(
+          final content = MediaQuery(
             data: media.copyWith(
               disableAnimations: media.disableAnimations || prefs.off,
               textScaler: prefs.fontScale == 1
                   ? media.textScaler
                   : AppTextScaler(media.textScaler, prefs.fontScale),
             ),
-            child: widget.presentation == Presentation.touch
+            child: presentation == Presentation.touch
                 ? TouchScope(
                     child: TouchOverlays(
                       child: child ?? const SizedBox.shrink(),
@@ -134,8 +160,9 @@ class _StreamlaneAppState extends State<StreamlaneApp> {
                   )
                 : FocusTooltips(child: child ?? const SizedBox.shrink()),
           );
+          return preview ? WindowsPreview.compose(context, content) : content;
         },
-        shortcuts: widget.presentation == Presentation.touch
+        shortcuts: presentation == Presentation.touch
             ? null
             : <ShortcutActivator, Intent>{
                 ...WidgetsApp.defaultShortcuts,
@@ -149,19 +176,19 @@ class _StreamlaneAppState extends State<StreamlaneApp> {
           ThemeData(
             fontFamily: 'Roboto',
             useMaterial3: true,
-            brightness: appearance.brightness,
-            scaffoldBackgroundColor: appearance.background,
+            brightness: brightness,
+            scaffoldBackgroundColor: background,
             colorScheme: ColorScheme.fromSeed(
               seedColor: const Color(0xff9970ed),
-              brightness: appearance.brightness,
+              brightness: brightness,
             ),
             appBarTheme: AppBarTheme(
-              backgroundColor: appearance.background,
+              backgroundColor: background,
               centerTitle: false,
             ),
             inputDecorationTheme: InputDecorationTheme(
               filled: true,
-              fillColor: appearance.brightness == Brightness.dark
+              fillColor: brightness == Brightness.dark
                   ? const Color(0xff1b1a2b)
                   : const Color(0xffe6e3ef),
               border: OutlineInputBorder(

@@ -14,14 +14,12 @@ class MobileCard extends StatelessWidget {
   final IptvProvider provider;
   final ContentItem item;
   final WatchEntry? entry;
-  final bool compactChannel;
   final VoidCallback tap, menu;
   const MobileCard({
     super.key,
     required this.provider,
     required this.item,
     this.entry,
-    this.compactChannel = false,
     required this.tap,
     required this.menu,
   });
@@ -41,11 +39,7 @@ class MobileCard extends StatelessWidget {
               ClipRRect(
                 borderRadius: BorderRadius.circular(context.skin.radius(9)),
                 child: AspectRatio(
-                  aspectRatio: compactChannel
-                      ? 1
-                      : e == null
-                      ? 2 / 3
-                      : 16 / 9,
+                  aspectRatio: e == null ? 2 / 3 : 16 / 9,
                   child: ColoredBox(
                     color: context.skin.panel(0xff171f2b),
                     child: e != null

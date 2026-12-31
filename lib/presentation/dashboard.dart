@@ -216,8 +216,9 @@ mixin _DashboardActions on State<StreamoraDashboard> {
     ContentItem item,
     bool autoPlay,
     bool multiview,
-    VoidCallback? onPresented,
-  ) async {
+    VoidCallback? onPresented, {
+    PhoneChannels? phoneChannels,
+  }) async {
     if (item.type != ContentType.live) {
       await push(
         DetailsScreen(provider: provider, item: item, autoPlay: autoPlay),
@@ -244,6 +245,7 @@ mixin _DashboardActions on State<StreamoraDashboard> {
       await push(
         PlayerScreen(
           source: source,
+          phoneChannels: phoneChannels,
           liveTvMode: true,
           item: item,
           provider: provider,
@@ -267,6 +269,8 @@ mixin _DashboardActions on State<StreamoraDashboard> {
   Future<void> recordings() =>
       RecordingsLibraryScreen.open(context, provider, push);
 
+  Future<void> Function(ContentItem, List<ContentItem>)? get liveSearchOpener =>
+      null;
   bool searchOpen = false;
   Future<void> search() async {
     if (searchOpen) return;
@@ -277,6 +281,7 @@ mixin _DashboardActions on State<StreamoraDashboard> {
           provider: provider,
           session: widget.session,
           onOpen: openItem,
+          onLiveResults: liveSearchOpener,
         ),
       );
     } finally {

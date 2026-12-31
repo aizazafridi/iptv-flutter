@@ -11,8 +11,9 @@ import 'widgets.dart';
 
 Future<void> openLiveGroupManager(
   BuildContext context,
-  IptvProvider provider,
-) async {
+  IptvProvider provider, {
+  bool tablet = false,
+}) async {
   final groups = LiveFavouriteGroups.forProvider(provider);
   final favourites = await MyList.forProvider(provider).items(ContentType.live);
   await groups.load();
@@ -21,7 +22,7 @@ Future<void> openLiveGroupManager(
     context: context,
     builder: (context) => liveGroupsTheme(
       context,
-      _Manager(provider: provider, initial: favourites),
+      _Manager(provider: provider, initial: favourites, tablet: tablet),
     ),
   );
 }
@@ -29,7 +30,12 @@ Future<void> openLiveGroupManager(
 class _Manager extends StatefulWidget {
   final IptvProvider provider;
   final List<ContentItem> initial;
-  const _Manager({required this.provider, required this.initial});
+  final bool tablet;
+  const _Manager({
+    required this.provider,
+    required this.initial,
+    required this.tablet,
+  });
   @override
   State<_Manager> createState() => _ManagerState();
 }
@@ -142,8 +148,10 @@ class _ManagerState extends State<_Manager> {
             context: context,
             builder: (context) => AlertDialog(
               title: Text('Delete "${group.name}"?'),
-              content: const Text(
-                'This removes the group, but does not delete its channels from your provider or other groups. Channels kept in General Favorites remain saved.',
+              content: Text(
+                widget.tablet
+                    ? 'Channels saved directly to My List or to other groups will stay saved. Your provider channels are unaffected.'
+                    : 'This removes the group, but does not delete its channels from your provider or other groups. Channels kept in General Favorites remain saved.',
               ),
               actions: [
                 TextButton(

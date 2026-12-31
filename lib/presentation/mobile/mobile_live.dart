@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'mobile_layout.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import '../../application/category_locks.dart';
 import '../../application/my_list.dart';
 import '../../data/last_live_channel.dart';
@@ -11,10 +12,47 @@ import '../title_access.dart';
 import '../my_list_button.dart';
 import '../shared_artwork_image.dart';
 import '../stremora_theme.dart';
+import '../player_screen.dart';
+import '../live_favourite_dialogs.dart';
+import '../live_group_manager.dart';
+import '../../application/live_favourite_groups.dart';
+import '../../playback/playback_engine.dart';
+
+part 'tablet_live.dart';
+part 'tablet_channels.dart';
+part 'tablet_guide.dart';
+
+/// The visible phone list, in its existing display order. Keep its source
+/// for clearing a search in View all without another catalog request.
+class PhoneChannels {
+  final List<ContentItem> rows;
+  final List<ContentItem>? source;
+  final Map<String, Future<List<EpgProgramme>>>? programmes;
+  final String label, filter, query;
+  final Category? category;
+  const PhoneChannels({
+    required this.rows,
+    required this.label,
+    this.category,
+    this.filter = 'All',
+    this.query = '',
+    this.source,
+    this.programmes,
+  });
+  bool get saved => filter == 'Favorites' || filter.startsWith('group:');
+  String get groupId => filter.startsWith('group:')
+      ? filter.substring(6)
+      : LiveFavouriteGroups.all;
+}
 
 class MobileLive extends StatefulWidget {
+  final Future<void> Function(ContentItem, PhoneChannels)? onPhoneTune;
+  final PhoneChannels? initialList;
   final IptvProvider provider;
-  final Future<void> Function(ContentItem) tune;
+  final Future<void> Function(ContentItem)? tune;
+  final bool tablet;
+  final ContentItem? initialChannel;
+  final PlaybackEngine Function()? engineFactory;
   final bool guide, active;
   final ContentItem? playing;
   final Future<List<EpgProgramme>>? playingGuide;
@@ -22,11 +60,28 @@ class MobileLive extends StatefulWidget {
     super.key,
     required this.provider,
     required this.tune,
+    this.onPhoneTune,
+    this.initialList,
     this.playing,
     this.playingGuide,
     this.active = true,
     this.guide = false,
-  });
+  }) : tablet = false,
+       initialChannel = null,
+       engineFactory = null;
+  const MobileLive._tablet({
+    super.key,
+    required this.provider,
+    this.guide = false,
+    this.initialChannel,
+    this.engineFactory,
+  }) : tablet = true,
+       onPhoneTune = null,
+       initialList = null,
+       active = true,
+       playing = null,
+       playingGuide = null,
+       tune = null;
   @override
   State<MobileLive> createState() => _MobileLiveState();
 }
@@ -64,7 +119,16 @@ class _MobileLiveState extends State<MobileLive> {
   @override
   void initState() {
     super.initState();
-    if (widget.guide) {
+    final initial = widget.initialList;
+    if (initial != null) {
+      category = initial.category;
+      filter = initial.filter;
+      query = initial.query;
+      input.text = query;
+      if (initial.programmes != null) guides.addAll(initial.programmes!);
+      data = Future.value(initial.source ?? initial.rows);
+    }
+    if (widget.guide || widget.tablet) {
       clock = Timer.periodic(const Duration(minutes: 1), (_) {
         if (mounted && widget.active) setState(() {});
       });
@@ -86,7 +150,9 @@ class _MobileLiveState extends State<MobileLive> {
   }
 
   void refreshList() {
-    if (mounted && category == null && filter != 'All') reload();
+    if (mounted && category == null && filter != 'All' && filter != 'Search') {
+      reload();
+    }
   }
 
   void restrict() {
@@ -129,33 +195,57 @@ class _MobileLiveState extends State<MobileLive> {
         excludeConfiguredLocks: true,
       );
     }
-    final saved = filter == 'Favorites'
+    final saved = filter == 'Favorites' || filter.startsWith('group:')
         ? await favorites.items(ContentType.live)
         : await last.recentChannels();
+    final items =
+        filter.startsWith('group:') ||
+            (widget.tablet || widget.onPhoneTune != null) &&
+                filter == 'Favorites'
+        ? favorites.groups.channels(
+            filter.startsWith('group:')
+                ? filter.substring(6)
+                : LiveFavouriteGroups.all,
+            saved,
+          )
+        : saved;
     if (p is LockedProvider) {
       return (p as LockedProvider).visibleSavedItems(
-        saved,
+        items,
         excludeConfiguredLocks: true,
       );
     }
-    return locks.visibleItems(saved, excludeConfiguredLocks: true);
+    return locks.visibleItems(items, excludeConfiguredLocks: true);
   }
 
+  final failedGuides = <String>{};
   Future<List<EpgProgramme>> guide(ContentItem channel) =>
       channel.id == widget.playing?.id && widget.playingGuide != null
       ? widget.playingGuide!
       : guides.putIfAbsent(channel.id, () {
           final i = lane++ % lanes.length;
           final task = lanes[i].then((_) async {
-            if (!mounted || p is! EpgProvider) return <EpgProgramme>[];
+            if (!mounted ||
+                p is! EpgProvider ||
+                widget.tablet && !guides.containsKey(channel.id)) {
+              return <EpgProgramme>[];
+            }
             try {
-              return await (p as EpgProvider).getEpg(channel);
+              final result = await (p as EpgProvider).getEpg(channel);
+              failedGuides.remove(channel.id);
+              return result;
             } catch (_) {
+              if (widget.tablet && guides.containsKey(channel.id)) {
+                failedGuides.add(channel.id);
+              }
               return <EpgProgramme>[];
             }
           });
           lanes[i] = task.then<void>((_) {});
-          if (guides.length >= 80) guides.remove(guides.keys.first);
+          if (guides.length >= 80) {
+            failedGuides.remove(guides.keys.first);
+            guides.remove(guides.keys.first);
+          }
           return task;
         });
   Future<List<Category>>? categoryData;
@@ -164,8 +254,9 @@ class _MobileLiveState extends State<MobileLive> {
   Future<void> categories([Category? chosen]) async {
     try {
       final rows =
-          MobileLayout.classify(MediaQuery.sizeOf(context)) ==
-              TouchWidth.compact
+          !widget.tablet &&
+              MobileLayout.classify(MediaQuery.sizeOf(context)) ==
+                  TouchWidth.compact
           ? await p.getCategories(ContentType.live)
           : await loadCategories();
       if (!mounted) return;
@@ -193,6 +284,7 @@ class _MobileLiveState extends State<MobileLive> {
       }
       release?.call();
       release = close;
+      if (widget.tablet || widget.onPhoneTune != null) filter = 'All';
       category = c;
       reload();
     } catch (_) {
@@ -289,13 +381,28 @@ class _MobileLiveState extends State<MobileLive> {
                 trailing: FilledButton(
                   onPressed: () {
                     Navigator.pop(ctx);
-                    widget.tune(c);
+                    play(c);
                   },
                   child: const Text('Watch'),
                 ),
               ),
+              if (widget.tablet)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: TabletListAction(
+                    provider: p,
+                    channel: c,
+                    showLabel: true,
+                  ),
+                ),
               if (rows.isEmpty)
-                const ListTile(title: Text('Schedule unavailable')),
+                ListTile(
+                  title: Text(
+                    widget.tablet
+                        ? 'No program information'
+                        : 'Schedule unavailable',
+                  ),
+                ),
               for (final e in rows)
                 ExpansionTile(
                   title: Text(e.title),
@@ -312,6 +419,15 @@ class _MobileLiveState extends State<MobileLive> {
         ),
       ),
     );
+  }
+
+  PhoneChannels? phoneList;
+  Future<void> play(ContentItem channel) {
+    final list = phoneList;
+    if (widget.onPhoneTune != null && list != null) {
+      return widget.onPhoneTune!(channel, list);
+    }
+    return widget.tune!(channel);
   }
 
   Widget tile(ContentItem c, bool wide) => FutureBuilder(
@@ -339,7 +455,7 @@ class _MobileLiveState extends State<MobileLive> {
                 ),
               ),
         title: Text(c.name, maxLines: 2, overflow: TextOverflow.ellipsis),
-        onTap: () => widget.tune(c),
+        onTap: () => play(c),
         onLongPress: () => agenda(c, programs),
         trailing: MyListButton(provider: p, item: c, compact: true),
         subtitle: wide
@@ -487,6 +603,31 @@ class _MobileLiveState extends State<MobileLive> {
       final matches = query.isEmpty
           ? rows
           : rows.where((x) => x.name.toLowerCase().contains(query)).toList();
+      final phone = widget.onPhoneTune != null && !tablet;
+      if (phone) {
+        final title =
+            category?.name ??
+            switch (filter) {
+              'Favorites' => 'My List',
+              'Recent' => 'Recently Watched',
+              'All' => 'All Channels',
+              'Search' => 'Search results',
+              _ => favorites.groups.name(filter.substring(6)),
+            };
+        phoneList = PhoneChannels(
+          rows: matches,
+          programmes: guides,
+          source: rows,
+          category: category,
+          filter: filter,
+          query: query,
+          label: query.isEmpty || filter == 'Search'
+              ? title
+              : 'Search · $title',
+        );
+      } else {
+        phoneList = null;
+      }
       return CustomScrollView(
         key: PageStorageKey((filter, category?.id)),
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -534,11 +675,27 @@ class _MobileLiveState extends State<MobileLive> {
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
-                  for (final f in ['All', 'Favorites', 'Recent'])
+                  for (final f in [
+                    'All',
+                    'Favorites',
+                    'Recent',
+                    if (phone && phoneList!.saved)
+                      for (final g in favorites.groups.groups) 'group:${g.id}',
+                    if (phone &&
+                        phoneList!.saved &&
+                        favorites.groups.groups.isNotEmpty)
+                      'group:${LiveFavouriteGroups.ungrouped}',
+                  ])
                     Padding(
                       padding: const EdgeInsets.only(left: 8),
                       child: ChoiceChip(
-                        label: Text(f),
+                        label: Text(
+                          phone && f == 'Favorites'
+                              ? 'My List'
+                              : f.startsWith('group:')
+                              ? favorites.groups.name(f.substring(6))
+                              : f,
+                        ),
                         selected: category == null && filter == f,
                         onSelected: (_) {
                           release?.call();

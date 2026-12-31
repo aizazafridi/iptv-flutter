@@ -51,9 +51,15 @@ import '../playback/media_kit_engine.dart';
 import '../core/device/device_classifier.dart';
 import 'mobile/mobile_live.dart';
 import 'mobile/mobile_layout.dart';
+import '../application/my_list.dart';
+import 'shared_artwork_image.dart';
 part 'mobile/mobile_player.dart';
+part 'mobile/phone_carousel.dart';
+part 'mobile/tablet_player.dart';
 
 class PlayerScreen extends StatefulWidget {
+  final TabletPlayerBinding? tablet;
+  final PhoneChannels? phoneChannels;
   final bool liveTvMode, initialChannelPicker, initialGuide, initialFullscreen;
   final PlaybackSource source;
   final MediaDetails? metadata;
@@ -80,6 +86,8 @@ class PlayerScreen extends StatefulWidget {
   const PlayerScreen({
     super.key,
     required this.source,
+    this.tablet,
+    this.phoneChannels,
     this.metadata,
     this.liveTvMode = false,
     this.initialFullscreen = false,
@@ -321,6 +329,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   bool remoteKeys(KeyEvent event) {
+    if (widget.tablet != null) return false;
     if (channelPickerOpen) return false;
     if (mounted &&
         !source.isLive &&
@@ -1074,7 +1083,10 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   VoidCallback? endChannelVisit;
-  Future<bool> switchLiveChannel(ContentItem selected) async {
+  Future<bool> switchLiveChannel(
+    ContentItem selected, {
+    bool Function()? stillWanted,
+  }) async {
     final keepHidden = liveTvMode && !controlsVisible;
     final provider = widget.provider;
     VoidCallback? close;
@@ -1085,12 +1097,15 @@ class _PlayerScreenState extends State<PlayerScreen>
         return false;
       }
     }
+    var committed = false;
     setState(() => switchingChannel = true);
     try {
+      if (stillWanted?.call() == false) return false;
       final next =
           await (widget.resolveChannel?.call(selected) ??
               widget.provider!.resolvePlayback(selected));
-      if (!mounted) return false;
+      if (!mounted || stillWanted?.call() == false) return false;
+      committed = true;
       await liveRecovery?.close();
       await finishLiveRecording();
       if (!mounted) return false;
@@ -1112,6 +1127,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       await openPlaybackSource(next);
       return true;
     } catch (_) {
+      if (stillWanted != null && !committed) return false;
       if (mounted) {
         setState(() {
           error = source.isLive
@@ -1149,12 +1165,14 @@ class _PlayerScreenState extends State<PlayerScreen>
         resumed ||
         !resumeReady ||
         resumeSeeking ||
+        (duration <= Duration.zero && position <= Duration.zero) ||
         resumeAt <= Duration.zero) {
       return;
     }
     if (resumeAttempts >= 6) {
       resumeRetry?.cancel();
-      resumed = true;
+      // A failed seek must not replace the saved bookmark with startup frames.
+      resumeReady = false;
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -1481,10 +1499,19 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (mounted) setState(() {});
   }
 
-  Future<void> openPlaybackSource(PlaybackSource next) async {
+  Future<void> openPlaybackSource(
+    PlaybackSource next, {
+    Duration initialPosition = Duration.zero,
+  }) async {
     await liveCaptions.beginStream(next.isLive);
     if (!mounted) return;
-    await engine.open(next);
+    if (!next.isLive &&
+        initialPosition > Duration.zero &&
+        engine is ResumePlaybackEngine) {
+      await (engine as ResumePlaybackEngine).openAt(next, initialPosition);
+    } else {
+      await engine.open(next);
+    }
     if (mounted && next.isLive) {
       try {
         await liveCaptions.restore();
@@ -1754,6 +1781,7 @@ class _PlayerScreenState extends State<PlayerScreen>
           }
           if (!resumed &&
               resumeAt > Duration.zero &&
+              value > Duration.zero &&
               (value - resumeAt).abs() < const Duration(seconds: 3)) {
             resumed = true;
             resumeRetry?.cancel();
@@ -1783,7 +1811,6 @@ class _PlayerScreenState extends State<PlayerScreen>
           }
           refreshUpNext();
         }
-        unawaited(verifyResume());
       }),
     );
     subscriptions.add(
@@ -1897,11 +1924,16 @@ class _PlayerScreenState extends State<PlayerScreen>
       starting = true;
     });
     try {
-      await openPlaybackSource(source);
-      resumeReady = true;
-      if (resumeAt > Duration.zero && !source.isLive) {
-        unawaited(verifyResume());
-        resumeRetry?.cancel();
+      resumeRetry?.cancel();
+      resumeReady = false;
+      resumeAttempts = 0;
+      final target = resumed || source.isLive ? Duration.zero : resumeAt;
+      await openPlaybackSource(source, initialPosition: target);
+      if (!mounted) return;
+      if (target > Duration.zero && !resumed) {
+        resumeReady = true;
+        if (engine is! ResumePlaybackEngine) unawaited(verifyResume());
+        // Repeated duration updates during startup must not consume retries.
         resumeRetry = Timer.periodic(
           const Duration(seconds: 2),
           (_) => unawaited(verifyResume()),
@@ -2008,6 +2040,11 @@ class _PlayerScreenState extends State<PlayerScreen>
     );
     requestPreview(Duration(milliseconds: milliseconds));
     await engine.seek(Duration(milliseconds: milliseconds));
+    // An explicit scrub supersedes an outstanding automatic resume.
+    if (resumeAt > Duration.zero && !resumed) {
+      resumeRetry?.cancel();
+      resumed = true;
+    }
   }
 
   Future<void> playNextEpisode() async {
@@ -2407,7 +2444,11 @@ class _PlayerScreenState extends State<PlayerScreen>
         unawaited(saveProgress());
         skipFinalProgressSave = true;
       } else {
-        handlePlayerBack();
+        if (widget.tablet != null) {
+          widget.tablet!.back();
+        } else {
+          handlePlayerBack();
+        }
       }
     },
     child: touch ? _MobilePlayer(player: this) : standardPlayer(context),

@@ -19,6 +19,11 @@ abstract interface class PlaybackEngine {
   Widget surface();
 }
 
+/// Players that can request a saved position before the first frame.
+abstract interface class ResumePlaybackEngine {
+  Future<void> openAt(PlaybackSource source, Duration position);
+}
+
 /// Bitmap subtitles need a native video compositor, not a Flutter text surface.
 abstract interface class NativeLiveSubtitles {
   bool get supportsDvbSubtitles;

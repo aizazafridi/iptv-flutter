@@ -1,4 +1,6 @@
 import 'package:flutter/services.dart';
+import 'package:iptv_flutter/application/watch_history.dart';
+import 'package:iptv_flutter/playback/playback_engine.dart';
 import 'package:iptv_flutter/playback/video_recording_engine.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +12,16 @@ import 'package:iptv_flutter/domain/models.dart';
 import 'vod_player_controls_test.dart' show VodEngine;
 import 'tv_guide_screen_test.dart' show GuideProvider;
 
+class ResumeEngine extends VodEngine implements ResumePlaybackEngine {
+  Duration? initialPosition;
+  @override
+  Future<void> openAt(PlaybackSource source, Duration position) async {
+    initialPosition = position;
+    sources.add(source);
+    states.add(true);
+  }
+}
+
 class RecordingEngine extends VodEngine implements VideoRecordingEngine {
   @override
   Future<void> startVideoRecording(String path) async {}
@@ -19,6 +31,63 @@ class RecordingEngine extends VodEngine implements VideoRecordingEngine {
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  for (final honorsOffset in [true, false]) {
+    testWidgets(
+      'phone opens at bookmark, native resume succeeds=$honorsOffset',
+      (tester) async {
+        final engine = ResumeEngine();
+        final history = WatchHistory('phone-resume-$honorsOffset');
+        const movie = ContentItem(
+          id: 'm1',
+          type: ContentType.movies,
+          name: 'Movie',
+        );
+        const saved = Duration(minutes: 8);
+        const length = Duration(minutes: 42);
+        await history.save(
+          WatchEntry(movie, null, saved, length, DateTime.now()),
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            home: TouchScope(
+              child: PlayerScreen(
+                source: PlaybackSource(
+                  uri: Uri.parse('https://example.com/vod'),
+                  title: 'Movie',
+                ),
+                item: movie,
+                history: history,
+                resumeAt: (await history.latest(movie))!.position,
+                engineFactory: () => engine,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(engine.initialPosition, saved);
+        await tester.pump(const Duration(seconds: 16));
+        expect(engine.sought, isNull);
+        engine.lengths.add(length);
+        engine.frames.add(honorsOffset ? saved : const Duration(seconds: 1));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+        expect(engine.sought, honorsOffset ? isNull : saved);
+        for (var i = 0; i < 7; i++) {
+          await tester.pump(const Duration(seconds: 2));
+        }
+        if (honorsOffset) {
+          engine.frames.add(saved + const Duration(seconds: 5));
+          await tester.pump();
+        }
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump();
+        expect(
+          (await history.latest(movie))!.position,
+          honorsOffset ? saved + const Duration(seconds: 5) : saved,
+        );
+      },
+    );
+  }
   for (final live in [true, false]) {
     testWidgets('touch player preserves surface when rotating, live=$live', (
       tester,

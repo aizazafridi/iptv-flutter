@@ -86,8 +86,9 @@ class _GroupNameState extends State<_GroupName> {
 Future<void> showLiveFavouriteDialog(
   BuildContext context,
   IptvProvider provider,
-  ContentItem channel,
-) async {
+  ContentItem channel, {
+  bool tablet = false,
+}) async {
   final groups = LiveFavouriteGroups.forProvider(provider);
   final list = MyList.forProvider(provider);
   await Future.wait([groups.load(), list.load()]);
@@ -96,7 +97,7 @@ Future<void> showLiveFavouriteDialog(
     context: context,
     builder: (context) => liveGroupsTheme(
       context,
-      _Membership(provider: provider, channel: channel),
+      _Membership(provider: provider, channel: channel, tablet: tablet),
     ),
   );
 }
@@ -104,7 +105,12 @@ Future<void> showLiveFavouriteDialog(
 class _Membership extends StatefulWidget {
   final IptvProvider provider;
   final ContentItem channel;
-  const _Membership({required this.provider, required this.channel});
+  final bool tablet;
+  const _Membership({
+    required this.provider,
+    required this.channel,
+    required this.tablet,
+  });
   @override
   State<_Membership> createState() => _MembershipState();
 }
@@ -113,10 +119,13 @@ class _MembershipState extends State<_Membership> {
   late final groups = LiveFavouriteGroups.forProvider(widget.provider);
   late final list = MyList.forProvider(widget.provider);
   late final selected = groups.memberships(widget.channel.id);
-  late bool general = groups.generalContains(
-    widget.channel.id,
-    saved: list.contains(widget.channel),
-  );
+  late final alreadySaved = list.contains(widget.channel);
+  late bool general =
+      widget.tablet && !alreadySaved ||
+      groups.generalContains(
+        widget.channel.id,
+        saved: list.contains(widget.channel),
+      );
   bool busy = false;
   String? error;
   Future<void> save() async {
@@ -155,7 +164,7 @@ class _MembershipState extends State<_Membership> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Add to My List',
+            widget.tablet && alreadySaved ? 'Manage My List' : 'Add to My List',
             style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600),
           ),
           SizedBox(height: 5),
@@ -194,21 +203,24 @@ class _MembershipState extends State<_Membership> {
                 ],
               ),
               const SizedBox(height: 10),
-              Text(
-                general || selected.isNotEmpty
-                    ? 'All Favorites: Included'
-                    : 'All Favorites: Not saved',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: context.skin.dim(0xffaab8c9),
+              if (!widget.tablet)
+                Text(
+                  general || selected.isNotEmpty
+                      ? 'All Favorites: Included'
+                      : 'All Favorites: Not saved',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: context.skin.dim(0xffaab8c9),
+                  ),
                 ),
-              ),
               const SizedBox(height: 6),
               Expanded(
                 child: ListView(
                   children: [
                     LiveGroupRow(
-                      label: 'General Favorites',
+                      label: widget.tablet
+                          ? 'Save directly to My List'
+                          : 'General Favorites',
                       selected: general,
                       autofocus: true,
                       onPressed: busy
@@ -264,8 +276,18 @@ class _MembershipState extends State<_Membership> {
             textStyle: const TextStyle(fontSize: 13),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
-          onPressed: busy ? null : save,
-          child: Text(busy ? 'Saving...' : 'Save to My List'),
+          onPressed:
+              busy ||
+                  widget.tablet && !alreadySaved && !general && selected.isEmpty
+              ? null
+              : save,
+          child: Text(
+            busy
+                ? 'Saving...'
+                : widget.tablet && alreadySaved && !general && selected.isEmpty
+                ? 'Remove from My List'
+                : 'Save to My List',
+          ),
         ),
       ],
     ),

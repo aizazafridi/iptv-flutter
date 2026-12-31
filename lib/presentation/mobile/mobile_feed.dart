@@ -20,7 +20,7 @@ class _FeedState extends State<_Feed> {
   late Future<List<WatchEntry>> history = host.loadHistory();
   final order = CategoryOrder();
   final cached = <String, Future<List<ContentItem>>>{};
-  List<ContentItem> favorites = [], live = [];
+  List<ContentItem> favorites = [];
   List<Category> categories = [];
   Map<ContentType, List<ContentItem>> recent = {};
   Future<MediaDetails>? featured;
@@ -36,9 +36,6 @@ class _FeedState extends State<_Feed> {
     }
     host.history.addListener(progress);
     host.list.addListener(refreshSaved);
-    if (type == null && provider.supportedTypes.contains(ContentType.live)) {
-      LastLiveChannel.forProvider(provider).changes.addListener(refreshSaved);
-    }
     host.parental.addListener(reset);
   }
 
@@ -47,11 +44,6 @@ class _FeedState extends State<_Feed> {
     version++;
     host.history.removeListener(progress);
     host.list.removeListener(refreshSaved);
-    if (type == null && provider.supportedTypes.contains(ContentType.live)) {
-      LastLiveChannel.forProvider(
-        provider,
-      ).changes.removeListener(refreshSaved);
-    }
     host.parental.removeListener(reset);
     super.dispose();
   }
@@ -65,19 +57,26 @@ class _FeedState extends State<_Feed> {
   }
 
   int savedVersion = 0;
+  bool homeReady = false;
+  bool savedFailed = false;
+  final failed = <ContentType>{};
+
   Future<void> refreshSaved() async {
-    if (!mounted || recent.isEmpty && live.isEmpty && types.isNotEmpty) return;
+    if (!mounted || (!homeReady && recent.isEmpty && types.isNotEmpty)) return;
     final ticket = ++savedVersion;
     final policy = version;
     try {
-      final (fav, last) = await savedItems();
+      final fav = await savedItems();
       if (!mounted || policy != version || ticket != savedVersion) return;
       setState(() {
         favorites = fav;
-        live = last;
+        savedFailed = false;
+        if (type == null) selectFeature();
       });
-    } catch (_) {
-      // Keep the previous snapshot until the next provider refresh.
+    } catch (error) {
+      if (!mounted || policy != version || ticket != savedVersion) return;
+      debugPrint('Mobile My List failed (${error.runtimeType})');
+      setState(() => savedFailed = true);
     }
   }
 
@@ -97,50 +96,99 @@ class _FeedState extends State<_Feed> {
 
   Future<List<ContentItem>> allowed(List<ContentItem> items) =>
       host.parental.visibleItems(items, excludeConfiguredLocks: true);
-  Future<(List<ContentItem>, List<ContentItem>)> savedItems() async {
+  Future<List<ContentItem>> savedItems() async {
     final saved = <ContentItem>[];
     for (final t in types) {
       saved.addAll(await host.list.items(t));
     }
-    final chans = <ContentItem>[];
-    if (type == null && provider.supportedTypes.contains(ContentType.live)) {
-      saved.addAll(await host.list.items(ContentType.live));
-      chans.addAll(
-        await LastLiveChannel.forProvider(provider).recentChannels(),
-      );
+    return allowed(await host.visible(saved));
+  }
+
+  Future<(List<ContentItem>, bool)> recentRow(
+    ContentType t,
+    bool refresh,
+  ) async {
+    final rows = await RecentCatalogCache.load(provider, t, refresh: refresh);
+    if (rows.isNotEmpty) return (await allowed(rows), false);
+    final catalog = await RecentCatalogCache.loadAll(provider, t);
+    return ((await allowed(catalog)).take(20).toList(), true);
+  }
+
+  Future<void> loadHomeRow(
+    ContentType t,
+    int ticket, {
+    bool refresh = false,
+  }) async {
+    if (failed.contains(t)) setState(() => failed.remove(t));
+    try {
+      final (items, useFallback) = await recentRow(t, refresh);
+      if (!mounted || ticket != version) return;
+      setState(() {
+        recent[t] = items;
+        if (useFallback) fallback.add(t);
+        selectFeature();
+      });
+    } catch (error) {
+      if (!mounted || ticket != version) return;
+      debugPrint('Mobile ${t.label} feed failed (${error.runtimeType})');
+      setState(() {
+        failed.add(t);
+        selectFeature();
+      });
     }
-    final fav = await allowed(await host.visible(saved));
-    final last = await allowed(await host.visible(chans));
-    return (fav, last);
   }
 
   Future<void> load({bool refresh = false}) async {
     final ticket = ++version;
+    homeReady = false;
     await host.parental.load();
+    if (!mounted || ticket != version) return;
+    if (type == null) {
+      // A slow or unavailable catalogue must not gate history or My List.
+      setState(() {
+        homeReady = true;
+        failed.clear();
+        savedFailed = false;
+        favorites = [];
+        recent = {};
+        fallback = {};
+        featuredKey = null;
+        featured = null;
+      });
+      await Future.wait([
+        refreshSaved(),
+        for (final t in types) loadHomeRow(t, ticket, refresh: refresh),
+      ]);
+      return;
+    }
     final data = <ContentType, List<ContentItem>>{};
     final missing = <ContentType>{};
     for (final t in types) {
-      final rows = await RecentCatalogCache.load(provider, t, refresh: refresh);
-      if (rows.isEmpty) missing.add(t);
-      data[t] = rows.isEmpty
-          ? (await allowed(
-              await RecentCatalogCache.loadAll(provider, t),
-            )).take(20).toList()
-          : await allowed(rows);
+      final (items, useFallback) = await recentRow(t, refresh);
+      if (useFallback) missing.add(t);
+      data[t] = items;
     }
-    final (fav, last) = await savedItems();
-    final groups = type == null || types.isEmpty
+    final fav = await savedItems();
+    final groups = types.isEmpty
         ? <Category>[]
         : await provider.getCategories(type!);
     if (!mounted || ticket != version) return;
     fallback = missing;
     favorites = fav;
-    live = last;
     recent = data;
     categories = groups;
-    final first =
-        data.values.expand((x) => x).firstOrNull ??
-        fav.where((e) => e.type != ContentType.live).firstOrNull;
+    selectFeature(refresh: refresh);
+  }
+
+  void selectFeature({bool refresh = false}) {
+    // Keep the original priority without fetching details for temporary heroes.
+    ContentItem? first;
+    for (final t in types) {
+      if (!recent.containsKey(t) && !failed.contains(t)) return;
+      first = recent[t]?.firstOrNull;
+      if (first != null) break;
+    }
+    first ??= favorites.firstOrNull;
     final key = first == null ? null : (first.type, first.id);
     if (refresh || key != featuredKey) {
       featuredKey = key;
@@ -188,53 +236,74 @@ class _FeedState extends State<_Feed> {
     if (mounted && c != null) await category(c);
   }
 
+  Future<void> allTitles(ContentType kind) => grid(
+    kind.label,
+    () => RecentCatalogCache.loadAll(provider, kind).then(allowed),
+    catalog: kind,
+  );
+
   Future<void> grid(
     String title,
-    Future<List<ContentItem>> Function() source,
-  ) async {
+    Future<List<ContentItem>> Function() source, {
+    ContentType? catalog,
+  }) async {
     final data = source().then(order.newestFirst);
+    if (catalog != null && MobileLayout(MediaQuery.of(context)).expanded) {
+      await host.push(_TabletCatalog(feed: this, kind: catalog, all: data));
+      return;
+    }
     await host.push(
       Scaffold(
         appBar: AppBar(title: Text(title)),
-        body: SafeArea(
-          child: FutureBuilder(
-            future: data,
-            builder: (context, s) {
-              if (s.hasError) {
-                return const Center(child: Text('Could not load titles.'));
-              }
-              if (!s.hasData) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              final rows = s.data!;
-              if (rows.isEmpty) {
-                return const Center(child: Text('No titles here yet'));
-              }
-              return LayoutBuilder(
-                builder: (context, b) {
-                  final l = MobileLayout(
-                    MediaQuery.of(context),
-                    width: b.maxWidth,
-                  );
-                  return GridView.builder(
-                    padding: EdgeInsets.all(l.pad),
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: l.columns,
-                      crossAxisSpacing: 10,
-                      mainAxisSpacing: 10,
-                      mainAxisExtent: l.poster * 1.5 + l.caption,
-                    ),
-                    itemCount: rows.length,
-                    itemBuilder: (_, i) => card(rows[i]),
-                  );
-                },
-              );
-            },
-          ),
-        ),
+        body: gridBody(data),
       ),
     );
   }
+
+  Widget gridBody(
+    Future<List<ContentItem>> data, {
+    String query = '',
+    String? categoryId,
+  }) => SafeArea(
+    child: FutureBuilder(
+      future: data,
+      builder: (context, s) {
+        if (s.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (s.hasError) {
+          return const Center(child: Text('Could not load titles.'));
+        }
+        final rows = s.data!;
+        if (rows.isEmpty) {
+          return Center(
+            child: Text(
+              query.isEmpty
+                  ? 'No titles here yet'
+                  : 'No titles match your search.',
+            ),
+          );
+        }
+        return LayoutBuilder(
+          builder: (context, b) {
+            final l = MobileLayout(MediaQuery.of(context), width: b.maxWidth);
+            return GridView.builder(
+              key: ValueKey((categoryId, query)),
+              padding: EdgeInsets.all(l.pad),
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: l.columns,
+                crossAxisSpacing: 10,
+                mainAxisSpacing: 10,
+                mainAxisExtent: l.poster * 1.5 + l.caption,
+              ),
+              itemCount: rows.length,
+              itemBuilder: (_, i) => card(rows[i]),
+            );
+          },
+        );
+      },
+    ),
+  );
 
   Future<void> menu(ContentItem item, WatchEntry? e) async {
     await host.list.load();
@@ -273,23 +342,21 @@ class _FeedState extends State<_Feed> {
       ),
     );
     if (!mounted) return;
-    if (choice == 1) await host.openItem(item);
+    if (choice == 1) await openCard(item, e);
     if (choice == 2) await host.list.toggle(item);
     if (choice == 3 && mounted) {
       await confirmHistoryRemoval(context, host.history, item);
     }
   }
 
-  Widget card(
-    ContentItem item, [
-    WatchEntry? entry,
-    bool compactChannel = false,
-  ]) => MobileCard(
+  Future<void> openCard(ContentItem item, WatchEntry? entry) =>
+      host.openItem(item, autoPlay: entry != null);
+
+  Widget card(ContentItem item, [WatchEntry? entry]) => MobileCard(
     provider: provider,
     item: item,
     entry: entry,
-    compactChannel: compactChannel,
-    tap: () => host.openItem(item, autoPlay: entry != null),
+    tap: () => openCard(item, entry),
     menu: () => menu(item, entry),
   );
   Widget row(
@@ -297,15 +364,10 @@ class _FeedState extends State<_Feed> {
     String title,
     List<ContentItem> items, {
     List<WatchEntry>? entries,
-    bool compactChannels = false,
     VoidCallback? all,
   }) {
     if (items.isEmpty) return const SizedBox.shrink();
-    final width = compactChannels
-        ? (l.poster * .8).clamp(64.0, 112.0)
-        : entries == null
-        ? l.poster
-        : l.landscape;
+    final width = entries == null ? l.poster : l.landscape;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -329,7 +391,7 @@ class _FeedState extends State<_Feed> {
         ),
         SizedBox(
           height: entries == null
-              ? width * (compactChannels ? 1 : 1.5) + l.caption
+              ? width * 1.5 + l.caption
               : width * 9 / 16 +
                     l.caption +
                     (l.expanded
@@ -342,10 +404,8 @@ class _FeedState extends State<_Feed> {
             scrollDirection: Axis.horizontal,
             itemCount: items.length,
             separatorBuilder: (_, _) => const SizedBox(width: 10),
-            itemBuilder: (_, i) => SizedBox(
-              width: width,
-              child: card(items[i], entries?[i], compactChannels),
-            ),
+            itemBuilder: (_, i) =>
+                SizedBox(width: width, child: card(items[i], entries?[i])),
           ),
         ),
       ],
@@ -382,6 +442,9 @@ class _FeedState extends State<_Feed> {
       return FutureBuilder(
         future: ready,
         builder: (context, s) {
+          if (s.connectionState != ConnectionState.done && !homeReady) {
+            return const Center(child: CircularProgressIndicator());
+          }
           if (s.hasError) {
             return Center(
               child: FilledButton(
@@ -389,9 +452,6 @@ class _FeedState extends State<_Feed> {
                 child: const Text('Unable to load · Retry'),
               ),
             );
-          }
-          if (s.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
           }
           final sections = <Widget Function()>[
             if (type != null && types.isNotEmpty)
@@ -402,13 +462,7 @@ class _FeedState extends State<_Feed> {
                   children: [
                     ActionChip(
                       label: Text('All ${type!.label}'),
-                      onPressed: () => grid(
-                        type!.label,
-                        () => RecentCatalogCache.loadAll(
-                          provider,
-                          type!,
-                        ).then(allowed),
-                      ),
+                      onPressed: () => allTitles(type!),
                     ),
                     const SizedBox(width: 8),
                     ActionChip(
@@ -463,30 +517,27 @@ class _FeedState extends State<_Feed> {
                 );
               },
             ),
-            if (type == null &&
-                provider.supportedTypes.contains(ContentType.live)) ...[
-              () => row(
-                l,
-                'Recently Watched Live TV Channels',
-                live,
-                compactChannels: true,
-              ),
-              () => SizedBox(
-                height: 212,
-                child: OnNowPanel(provider: provider, onOpen: host.openItem),
-              ),
-            ],
             for (final t in types)
-              () => row(
-                l,
-                fallback.contains(t) ? t.label : 'Recently Added ${t.label}',
-                recent[t]!,
-                all: () => grid(
-                  t.label,
-                  () => RecentCatalogCache.loadAll(provider, t).then(allowed),
+              if (failed.contains(t))
+                () => TextButton(
+                  onPressed: () => loadHomeRow(t, version),
+                  child: Text('Retry ${t.label}'),
+                )
+              else if (!recent.containsKey(t))
+                () => const LinearProgressIndicator()
+              else
+                () => row(
+                  l,
+                  fallback.contains(t) ? t.label : 'Recently Added ${t.label}',
+                  recent[t]!,
+                  all: () => allTitles(t),
                 ),
-              ),
             () => row(l, 'My List', favorites),
+            if (savedFailed)
+              () => TextButton(
+                onPressed: refreshSaved,
+                child: const Text('Retry My List'),
+              ),
             if (type != null)
               () => row(
                 l,
@@ -499,7 +550,11 @@ class _FeedState extends State<_Feed> {
               ),
             for (final c in categories)
               if (!host.parental.configured(c)) () => categoryRow(l, c),
-            if (featured == null && categories.isEmpty)
+            if (featured == null &&
+                categories.isEmpty &&
+                !savedFailed &&
+                recent.length == types.length &&
+                s.connectionState == ConnectionState.done)
               () => const Padding(
                 padding: EdgeInsets.all(24),
                 child: Text('No titles available'),
@@ -526,5 +581,180 @@ class _FeedState extends State<_Feed> {
         },
       );
     },
+  );
+}
+
+class _TabletCatalog extends StatefulWidget {
+  final _FeedState feed;
+  final ContentType kind;
+  final Future<List<ContentItem>> all;
+  const _TabletCatalog({
+    required this.feed,
+    required this.kind,
+    required this.all,
+  });
+
+  @override
+  State<_TabletCatalog> createState() => _TabletCatalogState();
+}
+
+class _TabletCatalogState extends State<_TabletCatalog> {
+  final search = TextEditingController();
+  Timer? debounce;
+  Category? selected;
+  VoidCallback? release;
+  String query = '';
+  late final feed = widget.feed;
+  late Future<List<ContentItem>> source = widget.all;
+  late Future<List<ContentItem>> results = source;
+  List<Category>? categories;
+
+  @override
+  void dispose() {
+    debounce?.cancel();
+    search.dispose();
+    release?.call();
+    super.dispose();
+  }
+
+  void apply() {
+    final term = search.text.trim().toLowerCase();
+    setState(() {
+      query = term;
+      results = term.isEmpty
+          ? source
+          : source.then(
+              (items) => items
+                  .where((item) => item.name.toLowerCase().contains(term))
+                  .toList(),
+            );
+    });
+  }
+
+  Future<void> chooseCategory() async {
+    FocusScope.of(context).unfocus();
+    try {
+      final rows = categories ??= feed.type == widget.kind
+          ? feed.categories
+          : await feed.provider.getCategories(widget.kind);
+      if (!mounted) return;
+      final index = await showModalBottomSheet<int>(
+        context: context,
+        useSafeArea: true,
+        showDragHandle: true,
+        builder: (ctx) => SafeArea(
+          child: ListView.builder(
+            itemCount: rows.length + 1,
+            itemBuilder: (_, i) {
+              final c = i == 0 ? null : rows[i - 1];
+              final active = c?.id == selected?.id;
+              return ListTile(
+                title: Text(c?.name ?? 'All categories'),
+                selected: active,
+                leading: c != null && feed.host.parental.configured(c)
+                    ? const Icon(Icons.lock_outline)
+                    : null,
+                trailing: active ? const Icon(Icons.check) : null,
+                onTap: () => Navigator.pop(ctx, i),
+              );
+            },
+          ),
+        ),
+      );
+      if (!mounted || index == null) return;
+      final next = index == 0 ? null : rows[index - 1];
+      if (next?.id == selected?.id) return;
+      final close = next == null
+          ? null
+          : await requestCategoryAccess(context, feed.provider, next);
+      if (!mounted) {
+        close?.call();
+        return;
+      }
+      if (next != null && close == null) return;
+      release?.call();
+      release = close;
+      selected = next;
+      source = next == null
+          ? widget.all
+          : feed.provider.getItems(next).then(feed.order.newestFirst);
+      debounce?.cancel();
+      apply();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not load categories. Please retry.'),
+          ),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Text('All ${widget.kind.label}', overflow: TextOverflow.ellipsis),
+      actions: [
+        TextButton.icon(
+          onPressed: chooseCategory,
+          icon: const Icon(Icons.filter_list),
+          label: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: MediaQuery.sizeOf(context).width * .35,
+            ),
+            child: Text(
+              selected?.name ?? 'Categories',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ),
+      ],
+    ),
+    body: Column(
+      children: [
+        SafeArea(
+          top: false,
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: TextField(
+              controller: search,
+              textInputAction: TextInputAction.search,
+              onChanged: (_) {
+                debounce?.cancel();
+                debounce = Timer(const Duration(milliseconds: 250), apply);
+              },
+              onSubmitted: (_) {
+                debounce?.cancel();
+                apply();
+              },
+              decoration: InputDecoration(
+                hintText: 'Search ${widget.kind.label.toLowerCase()}',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: ValueListenableBuilder(
+                  valueListenable: search,
+                  builder: (_, value, _) => value.text.isEmpty
+                      ? const SizedBox.shrink()
+                      : IconButton(
+                          tooltip: 'Clear search',
+                          icon: const Icon(Icons.clear),
+                          onPressed: () {
+                            debounce?.cancel();
+                            search.clear();
+                            apply();
+                          },
+                        ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          child: feed.gridBody(results, query: query, categoryId: selected?.id),
+        ),
+      ],
+    ),
   );
 }

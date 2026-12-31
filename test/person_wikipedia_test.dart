@@ -5,6 +5,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:iptv_flutter/data/person_wikipedia.dart';
 import 'package:iptv_flutter/data/tmdb_cast_service.dart';
 import 'package:iptv_flutter/presentation/cinematic_movie_details.dart';
+import 'package:iptv_flutter/presentation/cast_wikipedia_dialog.dart';
 
 void main() {
   test('resolves provider cast by name without a TMDB person ID', () async {
@@ -59,6 +60,63 @@ void main() {
         tmdb: TmdbCastService(fetch: (_) async => {}),
       );
       expect(await service.lookup(123), isNull);
+    },
+  );
+  testWidgets(
+    'phone shows the entire cast QR and Close without scrolling across rotation',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 568);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showCastWikipedia(
+                  context,
+                  const MovieCredit(
+                    'Alexandra Catherine Example-Smith',
+                    'Cast',
+                  ),
+                  phone: true,
+                ),
+                child: const Text('Actor'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Actor'));
+      await tester.pumpAndSettle();
+      for (final size in const [
+        Size(320, 568),
+        Size(568, 320),
+        Size(852, 393),
+        Size(393, 852),
+      ]) {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        expect(find.byType(Scrollable), findsNothing);
+        final qr = find.byType(QrImageView);
+        final bounds = Rect.fromPoints(
+          tester.getTopLeft(qr),
+          tester.getBottomRight(qr),
+        );
+        expect(bounds.width, closeTo(bounds.height, .01));
+        expect(bounds.width, greaterThanOrEqualTo(200));
+        final dialog = tester.getRect(
+          find.ancestor(of: qr, matching: find.byType(Material)).first,
+        );
+        expect(dialog.contains(bounds.topLeft), isTrue);
+        expect(dialog.contains(bounds.bottomRight), isTrue);
+        expect(find.text('Close').hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      expect(find.byType(QrImageView), findsNothing);
     },
   );
   testWidgets('remote OK opens cast dialog and Back restores cast focus', (

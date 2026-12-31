@@ -67,10 +67,58 @@ class _MobileShellState extends State<StreamoraDashboard>
 
   void select(int i) {
     FocusManager.instance.primaryFocus?.unfocus();
+    if (i == 1 &&
+        tabletLive &&
+        provider.supportedTypes.contains(ContentType.live)) {
+      push(TabletLive(provider: provider));
+      return;
+    }
     setState(() {
       tab = i;
       loaded.add(i);
     });
+  }
+
+  bool get tabletLive => MobileLayout(MediaQuery.of(context)).expanded;
+  @override
+  Future<void> Function(ContentItem, List<ContentItem>)? get liveSearchOpener =>
+      tabletLive
+      ? null
+      : (item, rows) => openPhoneChannel(
+          item,
+          PhoneChannels(rows: rows, label: 'Search results', filter: 'Search'),
+        );
+  Future<void> openPhoneChannel(ContentItem item, PhoneChannels channels) {
+    if (tabletLive) return openItem(item);
+    return withTitleAccess(
+      context,
+      provider,
+      item,
+      () => openAuthorized(item, false, false, null, phoneChannels: channels),
+    );
+  }
+
+  @override
+  Future<void> openAuthorized(
+    ContentItem item,
+    bool autoPlay,
+    bool multiview,
+    VoidCallback? onPresented, {
+    PhoneChannels? phoneChannels,
+  }) {
+    if (item.type == ContentType.live && !multiview && tabletLive) {
+      return push(
+        TabletLive(provider: provider, initialChannel: item),
+        onPresented: onPresented,
+      );
+    }
+    return super.openAuthorized(
+      item,
+      autoPlay,
+      multiview,
+      onPresented,
+      phoneChannels: phoneChannels,
+    );
   }
 
   void closePage() => Navigator.of(context).maybePop();
@@ -95,10 +143,17 @@ class _MobileShellState extends State<StreamoraDashboard>
           tile(
             'TV Guide',
             Icons.event_note,
-            () => tool(
-              'TV Guide',
-              MobileLive(provider: provider, tune: openItem, guide: true),
-            ),
+            () => tabletLive
+                ? push(TabletLive(provider: provider, guide: true))
+                : tool(
+                    'TV Guide',
+                    MobileLive(
+                      provider: provider,
+                      tune: openItem,
+                      guide: true,
+                      onPhoneTune: openPhoneChannel,
+                    ),
+                  ),
           ),
         if (!parental.kidsProfile) ...[
           tile(
@@ -152,7 +207,6 @@ class _MobileShellState extends State<StreamoraDashboard>
             ),
           ),
         const Divider(),
-        tile('Phone Companion', Icons.phonelink, phoneCompanion),
         tile('Settings', Icons.settings_outlined, widget.onSettings),
         tile(
           'Profiles',
@@ -167,7 +221,12 @@ class _MobileShellState extends State<StreamoraDashboard>
     if (index == 4) return more();
     if (index == 1) {
       return provider.supportedTypes.contains(ContentType.live)
-          ? MobileLive(provider: provider, tune: openItem, active: tab == 1)
+          ? MobileLive(
+              provider: provider,
+              tune: openItem,
+              active: tab == 1,
+              onPhoneTune: openPhoneChannel,
+            )
           : const Center(child: Text('Live TV unavailable'));
     }
     return _Feed(

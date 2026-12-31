@@ -10,12 +10,14 @@ class EpisodeArtwork extends StatefulWidget {
   final Episode episode;
   final Uri? backdrop;
   final TmdbArtworkService? service;
+  final bool tablet;
   const EpisodeArtwork({
     super.key,
     required this.info,
     required this.episode,
     this.backdrop,
     this.service,
+    this.tablet = false,
   });
   @override
   State<EpisodeArtwork> createState() => _EpisodeArtworkState();
@@ -35,12 +37,17 @@ class _EpisodeArtworkState extends State<EpisodeArtwork> {
 
   Widget placeholder() => Builder(
     builder: (context) => ColoredBox(
-      color: context.skin.panel(0xff151d28),
-      child: Center(child: Icon(Icons.tv, color: context.skin.disabledText)),
+      color: widget.tablet
+          ? context.skin.placeholder
+          : context.skin.panel(0xff151d28),
+      child: widget.tablet
+          ? null
+          : Center(child: Icon(Icons.tv, color: context.skin.disabledText)),
     ),
   );
   Widget image(Uri uri, Widget Function() error) => SharedArtworkImage(
     kind: ArtworkKind.episode,
+    reuseThumbnail: widget.tablet,
     imageUrl: uri.toString(),
     fit: BoxFit.cover,
     placeholder: (_, _) => placeholder(),
@@ -52,7 +59,8 @@ class _EpisodeArtworkState extends State<EpisodeArtwork> {
   Widget fallback() {
     return FutureBuilder<Uri?>(
       future: still ??= (widget.service ?? TmdbArtworkService.configured)
-          .episodeStill(widget.info, widget.episode),
+          .episodeStill(widget.info, widget.episode)
+          .catchError((_) => null),
       builder: (_, snapshot) => snapshot.connectionState != ConnectionState.done
           ? placeholder()
           : snapshot.data == null
@@ -64,13 +72,10 @@ class _EpisodeArtworkState extends State<EpisodeArtwork> {
   @override
   Widget build(BuildContext context) {
     final provider = widget.episode.artwork;
-    if (provider == null) return fallback();
-    return SharedArtworkImage(
-      kind: ArtworkKind.episode,
-      imageUrl: provider.toString(),
-      fit: BoxFit.cover,
-      placeholder: (_, _) => placeholder(),
-      errorWidget: (_, _, _) => fallback(),
-    );
+    if (provider == null ||
+        (widget.tablet && provider == widget.info.backdrop)) {
+      return fallback();
+    }
+    return image(provider, fallback);
   }
 }

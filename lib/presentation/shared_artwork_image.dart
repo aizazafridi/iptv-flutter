@@ -18,6 +18,9 @@ class SharedArtworkImage extends StatefulWidget {
   final ArtworkKind kind;
   final int? posterPixels;
   final ArtworkPriority? priority;
+
+  /// Paint the cached thumbnail directly for short-lived player overlays.
+  final bool reuseThumbnail;
   const SharedArtworkImage({
     super.key,
     required this.imageUrl,
@@ -31,6 +34,7 @@ class SharedArtworkImage extends StatefulWidget {
     this.kind = ArtworkKind.poster,
     this.posterPixels,
     this.priority,
+    this.reuseThumbnail = false,
   });
   @override
   State<SharedArtworkImage> createState() => _SharedArtworkImageState();
@@ -330,7 +334,12 @@ class _SharedArtworkImageState extends State<SharedArtworkImage> {
             }
             return widget.imageBuilder?.call(context, provider) ??
                 Image(
-                  image: provider,
+                  // CachedNetworkImage passes the original provider here,
+                  // even when memCacheWidth decoded a resized image. Use the
+                  // same key instead of opening the full-size asset again.
+                  image: widget.reuseThumbnail
+                      ? ResizeImage.resizeIfNeeded(target, null, provider)
+                      : provider,
                   width: widget.width,
                   height: widget.height,
                   fit: widget.fit,

@@ -24,11 +24,13 @@ part 'mobile/mobile_search.dart';
 class UniversalSearchScreen extends StatefulWidget {
   final IptvProvider provider;
   final Future<void> Function(ContentItem) onOpen;
+  final Future<void> Function(ContentItem, List<ContentItem>)? onLiveResults;
   final Session? session;
   const UniversalSearchScreen({
     super.key,
     required this.provider,
     required this.onOpen,
+    this.onLiveResults,
     this.session,
   });
   @override
@@ -117,7 +119,14 @@ class _UniversalSearchScreenState extends State<UniversalSearchScreen> {
     final focus = FocusManager.instance.primaryFocus;
     await remember(text.text);
     if (!mounted) return;
-    await widget.onOpen(item);
+    final live = search.results[ContentType.live];
+    if (item.type == ContentType.live &&
+        widget.onLiveResults != null &&
+        live != null) {
+      await widget.onLiveResults!(item, live);
+    } else {
+      await widget.onOpen(item);
+    }
     if (mounted && focus?.context != null) focus!.requestFocus();
   }
 

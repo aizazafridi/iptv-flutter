@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:iptv_flutter/data/last_live_channel.dart';
 import 'package:flutter/services.dart';
 import 'dart:io';
@@ -10,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:iptv_flutter/application/appearance.dart';
+import 'package:iptv_flutter/application/my_list.dart';
 import 'package:iptv_flutter/application/session.dart';
 import 'package:iptv_flutter/application/provider_registry.dart';
 import 'package:iptv_flutter/data/credential_store.dart';
@@ -17,6 +19,8 @@ import 'package:iptv_flutter/domain/models.dart';
 import 'package:iptv_flutter/core/device/device_classifier.dart';
 import 'package:iptv_flutter/presentation/home_screen.dart';
 import 'package:iptv_flutter/presentation/mobile/mobile_art.dart';
+import 'package:iptv_flutter/presentation/mobile/tablet_media_details.dart';
+import 'package:iptv_flutter/presentation/on_now_panel.dart';
 import 'movie_catalog_screen_test.dart' show MovieProvider;
 import 'series_catalog_screen_test.dart' show CatalogProvider;
 
@@ -40,6 +44,31 @@ class LiveOnlyProvider extends GuideProvider {
   Set<ContentType> get supportedTypes => {ContentType.live};
 }
 
+class _DelayedProvider extends GuideProvider {
+  final movies = Completer<List<ContentItem>>();
+  int movieCalls = 0;
+  int seriesCalls = 0;
+
+  @override
+  Future<List<ContentItem>> getAllItems(ContentType type) async {
+    if (type == ContentType.movies && ++movieCalls == 1) return movies.future;
+    if (type == ContentType.series) seriesCalls++;
+    return [
+      ContentItem(
+        id: '42',
+        name: 'Latest',
+        type: type,
+        addedAt: DateTime.utc(2026),
+      ),
+    ];
+  }
+}
+
+class _SavedOnlyProvider extends GuideProvider {
+  @override
+  Future<List<ContentItem>> getAllItems(ContentType type) async => [];
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
@@ -57,6 +86,100 @@ void main() {
       }
     }
   });
+  for (final size in const [Size(390, 844), Size(1180, 820)]) {
+    testWidgets(
+      'Dashboard survives slow and failed movies and retries only movies at $size',
+      (tester) async {
+        FlutterSecureStorage.setMockInitialValues({});
+        final provider = _DelayedProvider();
+        await MyList.forProvider(provider).toggle(
+          const ContentItem(id: 'm', name: 'Saved', type: ContentType.movies),
+        );
+        final session = Session(ProviderRegistry(), const CredentialStore())
+          ..provider = provider
+          ..account = const Account('demo', 'Active', null)
+          ..loading = false;
+        await tester.binding.setSurfaceSize(size);
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.pumpWidget(
+          MaterialApp(
+            builder: (_, child) => TouchScope(child: child!),
+            home: HomeScreen(session: session, appearance: AppAppearance()),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('Recently Added Series'), findsOneWidget);
+        expect(find.text('My List'), findsOneWidget);
+        provider.movies.completeError(TimeoutException('Feed unavailable'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Unable to load'), findsNothing);
+        expect(find.text('My List'), findsOneWidget);
+        await tester.tap(find.text('Retry Movies'));
+        await tester.pumpAndSettle();
+        expect(find.text('Recently Added Movies'), findsOneWidget);
+        expect(provider.movieCalls, 2);
+        expect(provider.seriesCalls, 1);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+  testWidgets(
+    'Phone and tablet dashboard My List excludes saved live channels',
+    (tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      final provider = _SavedOnlyProvider();
+      final list = MyList.forProvider(provider);
+      const movie = ContentItem(
+        id: 'm',
+        name: 'Film',
+        type: ContentType.movies,
+      );
+      const series = ContentItem(
+        id: 's',
+        name: 'Show',
+        type: ContentType.series,
+      );
+      const channel = ContentItem(
+        id: 'c',
+        name: 'News',
+        type: ContentType.live,
+      );
+      await list.saveLiveMembership(channel, {}, general: true);
+      await list.toggle(movie);
+      await list.toggle(series);
+      final session = Session(ProviderRegistry(), const CredentialStore())
+        ..provider = provider
+        ..account = const Account('demo', 'Active', null)
+        ..loading = false;
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (_, child) => TouchScope(child: child!),
+          home: HomeScreen(session: session, appearance: AppAppearance()),
+        ),
+      );
+      for (final size in const [Size(390, 844), Size(1180, 820)]) {
+        await tester.binding.setSurfaceSize(size);
+        await tester.pumpAndSettle();
+        expect(find.text('My List'), findsOneWidget);
+        expect(
+          tester
+              .widgetList<MobileCard>(find.byType(MobileCard))
+              .map((card) => card.item.type),
+          [ContentType.movies, ContentType.series],
+        );
+      }
+      await list.toggle(movie);
+      await list.toggle(series);
+      await tester.pumpAndSettle();
+      expect(find.text('My List'), findsNothing);
+      expect(list.contains(channel), isTrue);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('Guide supports agenda, search, rotation and tuning', (
     tester,
   ) async {
@@ -114,7 +237,7 @@ void main() {
   });
 
   testWidgets(
-    'Home uses compact channel cards and keeps shortcuts off the feed',
+    'Phone and tablet Home omit recent channels, On Now and shortcuts',
     (tester) async {
       FlutterSecureStorage.setMockInitialValues({});
       final provider = LiveOnlyProvider();
@@ -134,10 +257,20 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Recently Watched Live TV Channels'), findsOneWidget);
-      final card = find.byType(MobileCard);
-      expect(tester.getSize(card).width, lessThan(100));
-      expect(tester.getSize(card).height, lessThan(150));
+      for (final size in const [
+        Size(360, 780),
+        Size(780, 360),
+        Size(600, 960),
+        Size(1280, 800),
+      ]) {
+        await tester.binding.setSurfaceSize(size);
+        await tester.pumpAndSettle();
+        expect(find.text('Recently Watched Live TV Channels'), findsNothing);
+        expect(find.byType(OnNowPanel), findsNothing);
+        expect(find.byType(MobileCard), findsNothing);
+      }
+      await tester.binding.setSurfaceSize(const Size(360, 780));
+      await tester.pumpAndSettle();
       for (final label in ['Search', 'Recordings', 'TV Guide', 'Recommended']) {
         expect(find.text(label), findsNothing);
       }
@@ -146,11 +279,82 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('TV Guide'), findsOneWidget);
       expect(find.text('Recordings'), findsOneWidget);
+      expect(find.text('Phone Companion'), findsNothing);
+      await tester.binding.setSurfaceSize(const Size(1180, 820));
+      await tester.pumpAndSettle();
+      expect(find.text('Settings'), findsOneWidget);
+      expect(find.text('Phone Companion'), findsNothing);
       await tester.pumpWidget(const SizedBox());
       session.dispose();
     },
   );
   for (final movie in [true, false]) {
+    testWidgets(
+      'Tablet all titles combines search and categories for movie=$movie',
+      (tester) async {
+        FlutterSecureStorage.setMockInitialValues({});
+        final provider = movie ? MovieProvider() : CatalogProvider();
+        final session = Session(ProviderRegistry(), const CredentialStore())
+          ..provider = provider
+          ..account = const Account('demo', 'Active', null)
+          ..loading = false;
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(800, 1280);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        await tester.pumpWidget(
+          MaterialApp(
+            builder: (_, child) => TouchScope(child: child!),
+            home: HomeScreen(session: session, appearance: AppAppearance()),
+          ),
+        );
+        await tester.pumpAndSettle();
+        Future<void> tap(Finder finder) async {
+          await tester.tap(finder.first);
+          await tester.pumpAndSettle();
+        }
+
+        final title = movie ? 'Movies' : 'Series';
+        await tap(find.byTooltip(title));
+        await tap(find.text('All $title'));
+        final calls = provider.allCalls;
+        final term = movie ? 'MOVIE 1 19' : 'SERIES 1 19';
+        await tester.enterText(find.byType(TextField), term);
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<MobileCard>(find.byType(MobileCard)).item.id,
+          '1-19',
+        );
+        await tap(find.text('Categories'));
+        await tap(find.text('Drama'));
+        expect(find.text('No titles match your search.'), findsOneWidget);
+        await tap(find.text('Drama'));
+        await tap(find.text('Crime'));
+        tester.view.physicalSize = const Size(1280, 800);
+        await tester.pumpAndSettle();
+        expect(find.text(term), findsOneWidget);
+        expect(
+          tester.widget<MobileCard>(find.byType(MobileCard)).item.id,
+          '1-19',
+        );
+        await tap(find.byTooltip('Clear search'));
+        expect(
+          tester.widget<MobileCard>(find.byType(MobileCard).first).item.id,
+          '1-0',
+        );
+        await tap(find.text('Crime'));
+        await tap(find.text('All categories'));
+        expect(
+          tester.widget<MobileCard>(find.byType(MobileCard).first).item.id,
+          '0-0',
+        );
+        expect(provider.allCalls, calls);
+        await tester.pumpWidget(const SizedBox());
+        session.dispose();
+      },
+    );
+
     testWidgets('touch navigation, rotation and details for movie=$movie', (
       tester,
     ) async {
@@ -220,14 +424,27 @@ void main() {
       await tester.tap(find.text('Details'));
       await tester.pumpAndSettle();
       expect(find.byType(NavigationBar), findsNothing);
-      expect(find.byType(MobileHero), findsOneWidget);
+      expect(find.byType(TabletMediaHero), findsOneWidget);
+      addTearDown(tester.view.display.resetSize);
       for (final size in const [
+        Size(1180, 820),
         Size(1366, 1024),
         Size(800, 1280),
         Size(390, 844),
       ]) {
+        tester.view.display.size = size;
         tester.view.physicalSize = size;
         await tester.pumpAndSettle();
+        expect(
+          find.byType(size.shortestSide >= 600 ? TabletMediaHero : MobileHero),
+          findsOneWidget,
+        );
+        if (size.width == 1180) {
+          await snapshot(
+            tester,
+            movie ? 'tablet-movie-details' : 'tablet-series-details',
+          );
+        }
         expect(tester.takeException(), isNull, reason: '$size');
       }
       await tester.binding.handlePopRoute();

@@ -15,7 +15,42 @@ class _MobilePlayerState extends State<_MobilePlayer> {
   bool modified = false;
   double? scrub;
   Timer? hide;
+  _PhoneNavigation? phone;
+  bool interacting = false;
+  bool routeActive = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!p.source.isLive || p.widget.tablet != null) return;
+    final compact = !MobileLayout(MediaQuery.of(context)).expanded;
+    if (compact) {
+      phone ??= _PhoneNavigation(this);
+      final active = ModalRoute.isCurrentOf(context) ?? true;
+      if (routeActive != active) {
+        routeActive = active;
+        schedule();
+      }
+    }
+  }
+
+  void holdControls(bool value) {
+    interacting = value;
+    schedule();
+  }
+
+  void revealPhoneControls() {
+    if (mounted && !visible) setState(() => visible = true);
+    schedule();
+  }
+
   bool theater = false;
+  String? reportedId;
+  void toggleTabletControls() {
+    setState(() => visible = !visible);
+    schedule();
+  }
+
   MobileLive? browser;
   Timer? programmeClock;
 
@@ -50,7 +85,7 @@ class _MobilePlayerState extends State<_MobilePlayer> {
             provider: provider,
             playing: browser!.playing,
             playingGuide: browser!.playingGuide,
-            tune: browser!.tune,
+            tune: browser!.tune!,
           );
         });
       }
@@ -89,6 +124,7 @@ class _MobilePlayerState extends State<_MobilePlayer> {
   @override
   void initState() {
     super.initState();
+    p.widget.tablet?.fullscreen.addListener(bars);
     if (defaultTargetPlatform == TargetPlatform.android) {
       unawaited(capability());
     }
@@ -112,10 +148,13 @@ class _MobilePlayerState extends State<_MobilePlayer> {
   }
 
   void bars() => SystemChrome.setEnabledSystemUIMode(
-    p.fullscreen ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+    (p.widget.tablet?.fullscreen.value ?? p.fullscreen)
+        ? SystemUiMode.immersiveSticky
+        : SystemUiMode.edgeToEdge,
   );
   void schedule() {
     hide?.cancel();
+    if (phone != null && (!routeActive || interacting || phone!.busy)) return;
     hide = Timer(const Duration(seconds: 5), () {
       if (mounted && p.playing && scrub == null) {
         setState(() => visible = false);
@@ -125,6 +164,8 @@ class _MobilePlayerState extends State<_MobilePlayer> {
 
   @override
   void dispose() {
+    phone?.dispose();
+    p.widget.tablet?.fullscreen.removeListener(bars);
     programmeClock?.cancel();
     hide?.cancel();
     if (modified) unawaited(platform.invokeMethod<void>('brightness', -1.0));
@@ -143,8 +184,15 @@ class _MobilePlayerState extends State<_MobilePlayer> {
   }
 
   Future<void> channels(bool guide) async {
+    if (p.widget.tablet != null) {
+      p.widget.tablet!.browse(guide);
+      return;
+    }
     final provider = p.widget.provider;
     if (provider == null) return;
+    final navigation = MobileLayout(MediaQuery.of(context)).expanded
+        ? null
+        : phone;
     hide?.cancel();
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -154,6 +202,15 @@ class _MobilePlayerState extends State<_MobilePlayer> {
             child: MobileLive(
               provider: provider,
               guide: guide,
+              initialList: navigation?.value,
+              onPhoneTune: navigation == null
+                  ? null
+                  : (item, list) async {
+                      if (await navigation.select(item, sequence: list) &&
+                          ctx.mounted) {
+                        Navigator.pop(ctx);
+                      }
+                    },
               tune: (item) async {
                 if (await p.switchLiveChannel(item) && ctx.mounted) {
                   Navigator.pop(ctx);
@@ -289,8 +346,10 @@ class _MobilePlayerState extends State<_MobilePlayer> {
 
   @override
   Widget build(BuildContext context) {
+    if (p.widget.tablet != null) return tabletSurface(p.widget.tablet!);
     final live = p.source.isLive;
     final layout = MobileLayout(MediaQuery.of(context));
+    final navigation = live && !layout.expanded ? phone : null;
     final item = p.liveChannel ?? p.widget.item;
     final workspace =
         live && layout.expanded && p.widget.provider != null && item != null;
@@ -336,6 +395,7 @@ class _MobilePlayerState extends State<_MobilePlayer> {
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () {
+              if (navigation?.busy == true || interacting) return;
               setState(() => visible = !visible);
               schedule();
             },
@@ -371,12 +431,18 @@ class _MobilePlayerState extends State<_MobilePlayer> {
                       children: [
                         button('Back', Icons.arrow_back, p.confirmLiveExit),
                         Expanded(
-                          child: Text(
-                            p.source.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: Colors.white),
-                          ),
+                          child: navigation != null && item != null
+                              ? _PhoneChannelTitle(
+                                  navigation: navigation,
+                                  id: item.id,
+                                  title: p.source.title,
+                                )
+                              : Text(
+                                  p.source.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: Colors.white),
+                                ),
                         ),
                         if (live && recorder != null)
                           IconButton(
@@ -420,7 +486,9 @@ class _MobilePlayerState extends State<_MobilePlayer> {
                           button(
                             'Previous channel',
                             Icons.skip_previous,
-                            () => p.zapChannel(-1),
+                            () => navigation == null
+                                ? p.zapChannel(-1)
+                                : navigation.step(-1),
                           ),
                         if (!live && p.previousEpisode != null)
                           button(
@@ -457,9 +525,24 @@ class _MobilePlayerState extends State<_MobilePlayer> {
                           button(
                             'Next channel',
                             Icons.skip_next,
-                            () => p.zapChannel(1),
+                            () => navigation == null
+                                ? p.zapChannel(1)
+                                : navigation.step(1),
                           ),
                       ],
+                    ),
+                  ),
+                if (navigation != null && item != null && p.error == null)
+                  Positioned.fill(
+                    child: _PhoneCarousel(
+                      key: const ValueKey('phone-live-carousel'),
+                      navigation: navigation,
+                      channel: item,
+                      shown: show,
+                      viewAll: p.widget.provider == null
+                          ? null
+                          : () => channels(false),
+                      onInteraction: holdControls,
                     ),
                   ),
                 if (show)

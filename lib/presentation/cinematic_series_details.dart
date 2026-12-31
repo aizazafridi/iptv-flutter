@@ -1,5 +1,6 @@
 import '../core/device/device_classifier.dart';
 import 'mobile/mobile_details.dart';
+import 'mobile/tablet_media_details.dart';
 import 'stremora_theme.dart';
 import 'artwork_retry.dart';
 import 'details_title.dart';
@@ -63,6 +64,8 @@ class _CinematicSeriesDetailsState extends State<CinematicSeriesDetails> {
   List<MovieCredit> credits = [];
   MovieRatings ratings = const MovieRatings();
   List<ContentItem> related = [];
+  bool loadingRelated = false;
+  bool loadingCast = true, tabletDetails = false;
   Uri? logo, backdrop;
   Future<Uri?>? backdropLookup;
   Future<Uri?> fallbackBackdrop() => backdropLookup ??= retryArtwork<Uri?>(
@@ -108,11 +111,25 @@ class _CinematicSeriesDetailsState extends State<CinematicSeriesDetails> {
   void initState() {
     super.initState();
     season = seasons.firstOrNull;
-    history.addListener(refreshProgress);
+    history.addListener(historyChanged);
     unawaited(refreshProgress());
     unawaited(enrich());
     unawaited(loadRatings());
     unawaited(loadRelated());
+  }
+
+  void historyChanged() {
+    // The player writes periodically. Read once on return from the route.
+    if (tabletDetails && widget.resolving) return;
+    unawaited(refreshProgress());
+  }
+
+  @override
+  void didUpdateWidget(CinematicSeriesDetails oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (tabletDetails && oldWidget.resolving && !widget.resolving) {
+      unawaited(refreshProgress());
+    }
   }
 
   Future<void> refreshProgress() async {
@@ -162,19 +179,18 @@ class _CinematicSeriesDetailsState extends State<CinematicSeriesDetails> {
           active: () => mounted,
         );
         if (mounted) {
-          if (value != null) setState(() => credits = value);
+          loadingCast = false;
+          if (value != null || tabletDetails) {
+            setState(() => credits = value ?? const []);
+          }
         }
       }(),
-      if (info.backdrop == null)
-        () async {
-          final value = await fallbackBackdrop();
-          if (mounted) setState(() => backdrop = value);
-        }(),
     ]);
   }
 
   Future<void> loadRelated() async {
     if (info.item.categoryId == null) return;
+    loadingRelated = true;
     try {
       // Provider categories are the existing related-title source. Never recommend
       // external TMDB shows that cannot be played by this account.
@@ -200,16 +216,18 @@ class _CinematicSeriesDetailsState extends State<CinematicSeriesDetails> {
           )
           .take(12)
           .toList();
-      if (mounted) setState(() => related = result);
+      if (mounted) related = result;
     } catch (_) {
       /* Optional recommendations must not block episodes. */
+    } finally {
+      if (mounted) setState(() => loadingRelated = false);
     }
   }
 
   @override
   void dispose() {
     artworkRetries.dispose();
-    history.removeListener(refreshProgress);
+    history.removeListener(historyChanged);
     playFocus.dispose();
     pageScroll.dispose();
     super.dispose();
@@ -267,7 +285,7 @@ class _CinematicSeriesDetailsState extends State<CinematicSeriesDetails> {
     final restorePrimary = playFocus.hasFocus;
     await widget.onPlay(episode, restart);
     if (mounted) {
-      await refreshProgress();
+      if (!tabletDetails || !widget.resolving) await refreshProgress();
       if (restorePrimary) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) focusPlay();
@@ -405,6 +423,55 @@ class _CinematicSeriesDetailsState extends State<CinematicSeriesDetails> {
       weight: FontWeight.w600,
     );
     final activeEpisodes = visible;
+    tabletDetails = usesTabletDetails(context);
+    if (tabletDetails) {
+      return TabletMediaDetailsPage(
+        key: ValueKey(info.item.id),
+        info: info,
+        provider: widget.provider,
+        service: widget.artworkService,
+        logo: logo,
+        people: people,
+        ratings: ratings,
+        related: related,
+        loadingRelated: loadingRelated,
+        loadingCast:
+            loadingCast &&
+            (widget.castService ?? TmdbCastService.configured).enabled,
+        action: target == null
+            ? null
+            : '${resume ? 'Resume' : 'Play'} S${target.season} E${target.number}',
+        play: target == null || widget.resolving
+            ? null
+            : () => playEpisode(target, completed(saved)),
+        restart: resume && target != null && !widget.resolving
+            ? () => playEpisode(target, true)
+            : null,
+        more: moreInfo,
+        trailer: info.trailer == null ? null : trailer,
+        series: TabletSeason(
+          seasons: seasons,
+          selected: season,
+          episodes: activeEpisodes,
+          select: (s) => setState(() {
+            initialized = true;
+            season = s;
+          }),
+          progress: progress,
+          completed: completed,
+          resumable: resumable,
+          play: playEpisode,
+          more: moreInfo,
+        ),
+      );
+    }
+    if (info.backdrop == null && backdropLookup == null) {
+      unawaited(
+        fallbackBackdrop().then((value) {
+          if (mounted) setState(() => backdrop = value);
+        }),
+      );
+    }
     if (TouchScope.of(context)) {
       return MobileDetails(
         info: info,

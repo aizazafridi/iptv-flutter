@@ -2,6 +2,7 @@ import '../core/device/device_classifier.dart';
 import '../data/artwork_repository.dart';
 import '../application/browsing_mode.dart';
 import 'lite_details.dart';
+import 'mobile/tablet_media_details.dart';
 import 'package:flutter/material.dart';
 import '../application/watch_history.dart';
 import 'smooth_page_route.dart';
@@ -54,6 +55,8 @@ class _DetailsScreenState extends State<DetailsScreen> {
   }
 
   Future<void> progressChanged() async {
+    // play() reads the final position when the player route returns.
+    if (resolving && tabletDetails) return;
     final saved = await history.latest(widget.item, episode: episode);
     if (mounted) setState(() => previous = saved);
   }
@@ -114,24 +117,39 @@ class _DetailsScreenState extends State<DetailsScreen> {
     builder: (context, _) => buildDetails(context),
   );
 
+  bool tabletDetails = false;
   Widget buildDetails(BuildContext context) => Scaffold(
     body: FutureBuilder<(MediaDetails, List<Episode>)>(
       future: details,
       builder: (context, snapshot) {
+        tabletDetails =
+            !BrowsingModeSettings.instance.lite && usesTabletDetails(context);
         if (snapshot.connectionState != ConnectionState.done) {
+          if (tabletDetails) {
+            return const TabletDetailsLoading();
+          }
           return !TouchScope.of(context) &&
                   widget.item.type == ContentType.series
               ? const SeriesDetailsSkeleton()
               : const Center(child: CircularProgressIndicator());
         }
         if (snapshot.hasError) {
-          return EmptyState(
+          final failure = EmptyState(
             widget.item.type == ContentType.series
                 ? 'Unable to load episodes'
                 : safeMessage(snapshot.error!),
             action: () => setState(() {
               details = load(refresh: true);
             }),
+          );
+          if (!tabletDetails) return failure;
+          return SafeArea(
+            child: Stack(
+              children: [
+                Positioned.fill(child: failure),
+                const BackButton(),
+              ],
+            ),
           );
         }
         final (info, episodes) = snapshot.data!;
